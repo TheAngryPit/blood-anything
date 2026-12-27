@@ -41,6 +41,7 @@ function invoke(exe, args, env = npmEnv, status = 0) {
 }
 try {
   let binary = process.argv[2] && resolve(process.argv[2]);
+  let installRoot = process.argv[3] ? resolve(process.argv[3]) : repo;
   if (!binary) {
     const packed = JSON.parse(
       invoke("npm", ["pack", "--json", "--pack-destination", cwd, repo]),
@@ -77,9 +78,10 @@ try {
       invoke("npx", ["--no-install", "blood-anything", "--version"]),
       packed.version,
     );
+    installRoot = join(cwd, "node_modules", "@vincentkoc", "blood-anything");
     invoke(process.execPath, [
       join(repo, "scripts/check_guides.mjs"),
-      join(cwd, "node_modules", "@vincentkoc", "blood-anything"),
+      installRoot,
     ]);
     copyFileSync(
       join(repo, "tests/node/binding.types.mts"),
@@ -125,7 +127,7 @@ try {
     "wrong.blood",
     "shipping.blood",
   ])
-    copyFileSync(join(repo, "examples", file), join(cwd, file));
+    copyFileSync(join(installRoot, "examples", file), join(cwd, file));
   const ranked = run(["worth-it", ".", "exercise.mjs", "--limit", "1"]);
   assert.equal(ranked.functions[0].name, "shipping");
   assert.equal(ranked.functions[0].calls, 3);
@@ -287,9 +289,22 @@ try {
     batch(JSON.parse(readFileSync(join(cwd, "cases.json")))),
     [795, 0, 0],
   );
-  cpSync(join(repo, "examples", "shop"), join(cwd, "shop"), {
+  cpSync(join(installRoot, "examples", "shop"), join(cwd, "shop"), {
     recursive: true,
   });
+  const converted = run([
+    "app",
+    "convert",
+    "shop/entry.mjs",
+    "converted",
+    "--name",
+    "checkout",
+    "--cases",
+    "shop/commands.json",
+  ]);
+  assert.equal(converted.status, "PASS");
+  assert.equal(converted.matched, 8);
+  assert.equal(converted.total, 8);
   assert.equal(run(["project", "shop"]).steps.at(-1).wave, 2);
   const group = ["batch", "shop/manifest.json", "batch-ports"];
   assert.equal(run([...group, "--dry-run"]).status, "PREVIEW");
@@ -338,8 +353,15 @@ try {
     "795",
   );
   assert.equal(invoke(join(cwd, "release", "app"), ["🙂🙂🙂🙂"], env), "0");
+  assert.equal(
+    invoke(join(cwd, "converted", "bin", "checkout"), ["🙂🙂🙂🙂"], {
+      ...env,
+      PATH: "",
+    }),
+    "0",
+  );
   console.log(
-    "Two packages replayed 88 calls and the independent app matched 8 CLI cases.",
+    "Two packages replayed 88 calls. The composed and converted apps each matched 8 CLI cases.",
   );
   console.log(
     "Installed CLI passed without Python on PATH. Matched 103 calls, caught and repaired the boundary bug, checked source and binary exports.",

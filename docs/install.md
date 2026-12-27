@@ -156,4 +156,6 @@ npm test
 node scripts/smoke_node.mjs
 ```
 
-The smoke test packs the checkout, installs it in a new directory, invokes `npx`, removes Python from the child tool path, verifies real native tests, catches and repairs a planted boundary error and compares a separately built consumer. To exercise another installed executable, pass its absolute path as the script's only argument.
+The smoke test installs the npm archive in a fresh project and copies its examples out of `node_modules`. It runs `npx`, compares 103 calls without Python on the tool path, catches a planted boundary error and checks a separate consumer. Both the composed and converted shop apps must match eight cases. The converted binary then runs without the shop source or tools on `PATH`.
+
+To test another executable, pass its absolute path. Add the installation root containing `examples/` as a second argument to test the examples it shipped. With just the executable, the script uses the checkout's examples.

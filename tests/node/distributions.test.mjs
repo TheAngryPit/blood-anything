@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { root, scratch } from "../../cli/system.mjs";
+import { checkPackage } from "../../scripts/check_distributions.mjs";
 
 const candidate = JSON.parse(readFileSync(join(root, "package.json"))).version;
 
@@ -106,6 +107,25 @@ test("distribution checks reject inconsistent metadata, skill installs and stabl
       const checked = checkCandidate((edit) => edit(file, transform));
       assert.equal(checked.status, 1, checked.stderr);
       assert.match(checked.stderr, /AssertionError/);
+    });
+  }
+});
+
+test("a package missing the shop entry or cases cannot be released", () => {
+  const [packed] = JSON.parse(
+    execFileSync("npm", ["pack", "--dry-run", "--ignore-scripts", "--json"], {
+      cwd: root,
+      encoding: "utf8",
+    }),
+  );
+  checkPackage(packed);
+  for (const file of [
+    "examples/shop/entry.mjs",
+    "examples/shop/commands.json",
+  ]) {
+    const files = packed.files.filter(({ path }) => path !== file);
+    assert.throws(() => checkPackage({ ...packed, files }), {
+      message: "missing package resource: " + file,
     });
   }
 });

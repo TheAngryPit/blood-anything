@@ -107,6 +107,8 @@ export function checkPackage(packed) {
     "skills/blood-anything/references/delivery.md",
     "docs/install.md",
     "examples/pricing.mjs",
+    "examples/shop/entry.mjs",
+    "examples/shop/commands.json",
   ]) {
     assert.ok(paths.includes(file), "missing package resource: " + file);
   }
