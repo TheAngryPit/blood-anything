@@ -11,7 +11,7 @@ npm ci --ignore-scripts
 node bin/blood-anything.mjs doctor --build --language rust
 ```
 
-Use a fresh name for each run. For a static change, `plan`, `projects`, `summary` and `demo --prepare-only` work without the compiler. For a single driver or CLI change, run the corresponding test file first.
+Use a fresh name for each run. For a static change, `plan` and `analyze` work without the compiler. For a single driver or CLI change, run the corresponding test file first.
 
 ```sh
 node --test tests/node/portable.test.mjs
@@ -54,6 +54,6 @@ brew ruby -- scripts/test_formula.rb --check-tools "$(dirname "$(command -v node
 brew ruby -- scripts/test_formula.rb /path/to/verified-blood.tar.gz /path/to/blood-anything-source.tar.gz "$(dirname "$(command -v node)")"
 ```
 
-See [the native workflow](.github/workflows/test.yml) for the macOS and Linux matrix, isolated Homebrew test and installed wheel check. Report skipped checks, tool versions and whether the host was emulated. Include only a sanitized summary from `report` in a shared review. Keep recordings, private sample files, logs and absolute paths out of commits.
+See [the native workflow](.github/workflows/test.yml) for the macOS and Linux matrix, isolated Homebrew test and packed npm check. Report skipped checks, tool versions and whether the host was emulated. Include only a sanitized summary from `report` in a shared review. Keep recordings, private sample files, logs and absolute paths out of commits.
 
 Use a scoped commit message such as `fix(rust): preserve the first error in a reservation`. Explain the failure or use case in the pull request and identify the exact tests that exercise it. Keep registry publication, repository visibility and directory listing decisions separate from merging code.

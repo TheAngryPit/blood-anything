@@ -2,7 +2,7 @@
 
 Here you’ll verify the shipping boundary against the [Python original](../examples/pricing.py), so you can see which check catches the bug. You’ll change only the candidate in `.ports/repair`.
 
-Start at the repository root after [getting the examples](install.md#use-the-repository-examples) and [setting up the compiler](install.md#install-a-compiler-for-the-node-cli). You also need Python 3.11+ for the original, not the Python SDK. Run trusted code only. Keep `.ports/` private. Start with a new workspace and use the same shell throughout.
+Start at the repository root after [getting the examples](install.md#use-the-repository-examples) and [setting up the compiler](install.md#install-a-compiler-for-the-node-cli). Use Python 3.11+ to run the original. Run trusted code only. Keep `.ports/` private. Start with a new workspace and use the same shell throughout.
 
 ## 1. Save the original answers
 
@@ -92,7 +92,7 @@ blood-anything worth-it examples examples/exercise.mjs --limit 5
 blood-anything convert examples/pricing.mjs shipping .ports/traced --from-tests examples/exercise.mjs
 ```
 
-For a Python workload, try `blood-anything convert examples/pricing.py shipping .ports/py --from-tests examples/exercise.py`. The optional Python SDK offers a separate entry point via `python3 -m blood_anything`. Keep each workspace on the frontend that created it.
+For a Python workload, try `blood-anything convert examples/pricing.py shipping .ports/py --from-tests examples/exercise.py`. The Node CLI runs the Python script and checks its answers against the original function.
 
 The function contract covers synchronous calls of fixed positive arity, with one exact type per column and a single return type. Use booleans, UTF-8 strings without NUL inputs or signed 32-bit integers carried in Blood `i64`. The Rust frontend also accepts one layer of `Option` or `Result` around these return values. For partial integer domains set `--int-range LOW HIGH` on `bridge` or `go`. The gate records the restriction and the bindings enforce it on every integer input. Exceptions, side effects, objects, floats and stateful behavior are outside this contract. Throws and unsupported probes block the check.
 

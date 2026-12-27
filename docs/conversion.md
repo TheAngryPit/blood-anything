@@ -15,7 +15,6 @@ Inspect the generated `port.blood`, the input matrix and the source. Discovery s
 | --- | --- |
 | `automatic` | Review the generated code and run `convert` or record and gate the preview. |
 | `needs_types` | Supply `--types`, use `convert --cases FILE` or capture a trusted Python or ESM workload. |
-| `needs_parser` | Install the `convert` extra or supply a reviewed implementation. |
 | `manual` | Read the diagnostic. For a supported boundary use `bridge` without `--draft` and write `port.blood`. |
 | `outside_contract` | Inspect the risk. Split off a pure function or use whole-program fixtures. |
 | `unreadable` | Resolve the source or parser error before starting a migration. |
@@ -34,7 +33,7 @@ blood-anything library .ports/js packages/fees --name fees
 
 ## How much is automatic?
 
-The Node CLI reads all six languages with bundled Tree-sitter grammars. The Python SDK uses the Python AST and optional Tree-sitter grammars for JavaScript, TypeScript, Ruby and Go. Rust sources use the Node CLI. It lowers supported syntax into a common statement tree, checks scalar types and emits Blood. It only visits the requested function and supported local helpers.
+The Node CLI reads source files with bundled Tree-sitter grammars. It lowers supported syntax into a common statement tree, checks scalar types and emits Blood. It only visits the requested function and supported local helpers.
 
 - Shared forms include scalar literals, arguments, straight-line local bindings, explicit returns, guards, returning branches, conditionals, comparisons, boolean operators, addition, subtraction, multiplication and string concatenation.
 - Python adds annotated nonrecursive helpers from the same file, chained comparisons, `abs`, two-argument `min` and `max`, string membership, prefix and suffix tests, literal replacement and length. Python floor division and modulo with nonzero literal divisors retain negative operand behavior.

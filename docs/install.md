@@ -114,9 +114,11 @@ DISABLE_TELEMETRY=1 npx skills@1.12.2 add /path/to/blood-anything --skill blood-
 
 The skills CLI example opts out of [installation telemetry](https://www.skills.sh/docs/cli). Keep the skill here with its references. See the [distribution checklist](skill-evaluation.md#distribution) for validation and directory discovery.
 
-## Python SDK
+## Python sources
 
-The Python implementation remains available for Python applications, profiling and existing workspaces. Use a dedicated virtual environment and run `python3 -m pip install '.[convert]'` from the checkout. Invoke `python3 -m blood_anything` explicitly when both CLIs are installed. `blood-anything --version` identifies the Node package. Use one frontend for the lifetime of each workspace. A shared wire format allows standalone exports from either implementation, while their gate receipts and probe sequences differ.
+Use Python 3.11+ to run the original code. The Node CLI includes the parser and the driver. Check both in your installation with `blood-anything doctor --build --language python`.
+
+Version 0.2.0 removed the Python SDK. Keep existing Python workspaces with the version that created them. To compare the original again, use a new workspace and follow the [Python example](first-port.md).
 
 ## Check your setup
 

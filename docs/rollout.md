@@ -87,27 +87,17 @@ Shadow mode returns the original answer or rethrows the original exception. Use 
 
 See [verifier controls](verifier.md) for the trust model. An exported copy has its own lifecycle.
 
-## Python switch and rollback
+## Check a Python function
 
-Use the Python SDK for this section, including the workspace. Install the package into the application environment. Wrap the function in the consumer, keeping the original module intact. Use an absolute workspace path if the working directory varies.
-
-```python
-from blood_anything import bind
-from examples.pricing import shipping as original
-
-shipping = bind(original, ".ports/fees")
-print(shipping(4999, member=False))
-```
-
-The wrapper reads the route on each call. Exercise the consumer after each change.
+From the [repository examples](install.md#use-the-repository-examples), run a trusted Python workload in a fresh workspace. Leave the caller on the original function.
 
 ```sh
-python3 -m blood_anything shadow .ports/fees   # return original answers, warn on differences
-python3 -m blood_anything enable .ports/fees   # require the current passing gate and run Blood
-python3 -m blood_anything disable .ports/fees  # return to the original even after a failed gate
+blood-anything doctor --build --language python
+blood-anything convert examples/pricing.py shipping .ports/python-fees --from-tests examples/exercise.py --seed 42
+blood-anything call .ports/python-fees examples/cases.json --json
 ```
 
-Only wrapped callers change. The native route rejects stale approvals, invalid arguments and runner failures. Every new gate has a new ID. Disable before rechecking a live port, review the result, then explicitly re-enable. Shadow runs both implementations, so restrict it to pure functions. The wrapper starts a process per call. To batch calls, use `blood_anything.call(".ports/fees", [[4999, False], [5000, False]])`.
+For this example, `results` should be `[795,0,0]`. To use the verified binary outside the workspace, [export a standalone runner](#standalone-executable-and-node) from `.ports/python-fees`. A Python caller must enforce the exported contract and check the runner's exit status. The `bind`, `shadow`, `enable` and `disable` workflow above applies to JavaScript and TypeScript callers.
 
 ## Standalone executable and Node
 

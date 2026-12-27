@@ -6,7 +6,7 @@ Releases are manual. Preparing artifacts does not publish to GitHub or npm, chan
 
 Use a clean, reviewed commit with Node 24+. Follow the [contributor checks](https://github.com/vincentkoc/blood-anything/blob/main/CONTRIBUTING.md), including the installed package smoke test, TypeScript declarations, all native selftests, isolated Homebrew harness and project-local skill check. Run the macOS and Linux matrix when available. Report unavailable hosts or blocked CI explicitly. A successful local run does not prove the other platform.
 
-Confirm that `package.json`, the lockfile and Python metadata agree on the version. Review the license, examples, complete publishable history and package files for private data. Keep generated workspaces, credentials, logs and recordings outside the artifacts. Commit the reviewed files before preparation. Do not change files between validation and preparation.
+Confirm that `package.json` and `package-lock.json` agree on the version. Review the license, examples, complete publishable history and package files for private data. Keep generated workspaces, credentials, logs and recordings outside the artifacts. Commit the reviewed files before preparation. Do not change files between validation and preparation.
 
 ```sh
 node scripts/check_distributions.mjs
