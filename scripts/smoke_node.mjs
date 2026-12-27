@@ -8,6 +8,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -173,7 +174,9 @@ try {
     !readFileSync(join(cwd, "result.md"), "utf8").includes("pricing.mjs"),
   );
   assert.equal(run(["brief", "fast"]).stage, "passed");
-  assert.equal(run(["confidence", "fast"]).checked.matched, 103);
+  const confidence = run(["confidence", "fast"]);
+  assert.equal(confidence.gate.matched, 103);
+  assert.equal(confidence.checked.recorded, 103);
   const timing = run([
     "bench",
     "fast",
