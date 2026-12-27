@@ -34,7 +34,14 @@ test("compiler admission accepts the supported release banners only", () => {
     supportsCompiler("blood 0.0.22 (#8172ba85, store vintage #97d9c993)"),
     true,
   );
+  assert.equal(
+    supportsCompiler("blood 0.0.25 (store vintage #e480e909)"),
+    true,
+  );
   for (const banner of [
+    "blood 0.0.25-rc.1",
+    "blood 0.0.250",
+    "blood 0.0.26",
     "blood 0.0.18",
     "blood 0.0.200",
     "blood 0.0.23",
