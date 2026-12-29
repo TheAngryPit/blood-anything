@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { project } from "./fixture.mjs";
 import { root } from "../../cli/system.mjs";
 import { doctor } from "../../cli/doctor.mjs";
@@ -120,4 +120,17 @@ test("a plausible version banner cannot replace a working compiler", (t) => {
   assert.deepEqual(doc.missing, ["python3", "native"]);
   assert.equal(doc.checks.native.ok, false);
   assert.match(doc.checks.native.remedy, /std-store/);
+});
+
+test("temporary native builds leave the caller's BLOOD_DB untouched", (t) => {
+  const { base } = project(t);
+  const store = join(base, "caller-store");
+  const result = spawnSync(
+    process.execPath,
+    [join(root, "bin/blood-anything.mjs"), "doctor", "--build", "--json"],
+    { cwd: base, env: { ...process.env, BLOOD_DB: store }, encoding: "utf8" },
+  );
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.equal(JSON.parse(result.stdout).checks.native.tests, 1);
+  assert.equal(existsSync(store), false);
 });

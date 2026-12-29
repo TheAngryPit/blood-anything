@@ -75,6 +75,8 @@ export PATH="$PWD/.ports/compiler:$PATH"
 
 `doctor --build` compiles a native program, runs one uncached test and compares two answers. With `--language` it also sends three calls through the actual driver on an isolated copy of the packaged pricing function. A tool that only reports a version cannot pass this probe. Select `--language rust` to require a working Rust compiler, or choose `python`, `go`, `ruby`, `javascript` or `typescript`. On Linux x86-64, both frontends default to `BLOOD_CPU=generic` to avoid a test linker error with Blood 0.0.19. An explicit nonempty `BLOOD_CPU` takes precedence. Keep the same setting for verification and delivery.
 
+Blood Anything builds generated code in temporary workspaces. These builds ignore the shell’s `BLOOD_DB` so they cannot rebind the compiler store for your own project.
+
 ## Install with Homebrew
 
 This repository doubles as its own tap. Use the explicit URL once.
