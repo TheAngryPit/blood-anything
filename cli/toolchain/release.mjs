@@ -8,6 +8,7 @@ export const supportedVersions = [
   "0.0.21",
   "0.0.22",
   "0.0.25",
+  "0.0.26",
 ];
 export const compilerRequirement =
   "Blood " +

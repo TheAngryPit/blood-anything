@@ -38,7 +38,14 @@ test("doctor and convert distinguish an unsupported compiler from a missing one"
   assert.match(output, /^blocked\s+native/m);
   const conversion = JSON.parse(rejected("convert", src, "fee", dir, "--json"));
   assert.match(conversion.error, /found blood 0\.0\.23/);
-  for (const version of ["0.0.19", "0.0.20", "0.0.21", "0.0.22", "0.0.25"]) {
+  for (const version of [
+    "0.0.19",
+    "0.0.20",
+    "0.0.21",
+    "0.0.22",
+    "0.0.25",
+    "0.0.26",
+  ]) {
     assert.ok(doc.checks.blood.remedy.includes(version));
     assert.ok(output.includes(version));
     assert.ok(conversion.error.includes(version));
