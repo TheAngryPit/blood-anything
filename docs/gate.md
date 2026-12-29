@@ -34,6 +34,34 @@ If the original throws or returns an unsupported value on a Node probe, the gate
 
 Use `shrink DIR` to reduce a return-value mismatch before editing. Use the reported arguments, group and seed. Fix the port, rerun `diff`, rerun the failing seed with the same count, then try a fresh seed. Seed replay assumes the same code, frontend and tools. To replace a baseline, create a new workspace and review the difference. Never bless a mismatch by changing the expected answer.
 
+## Generate native cases with pkg/verify
+
+With Blood 0.0.26, put `// blood-anything: verify` on the **first line** of `port_tests.blood` to use the official test-only package. The gate copies a pinned manifest and lock into the temporary runner and uses `--frozen`. Other ports keep their existing compiler support and need no package cache.
+
+Prepare the cache once with the same Blood installation and user account that will run the gate. From the Blood Anything repository or installed package root, run the following command. This explicit step needs network access on a fresh machine.
+
+```sh
+(cd cli/toolchain/verify && blood pkg fetch)
+```
+
+For a port that checks whether an opening balance plus a signed change equals the reported balance, test both the exact amount and an error of one cent.
+
+```blood
+// blood-anything: verify
+namespace replay
+
+test "one cent changes the balance" {
+    verify.property(seed: 17, trials: 50) { mut t =>
+        let start = t.pick(10000).to_i64()
+        let delta = t.pick(2001).to_i64() - 1000
+        let expected = start + delta
+        port(start, delta, expected) && !port(start, delta, expected + 1)
+    }
+}
+```
+
+Run `blood-anything gate DIR` as usual. A missing dependency or a counterexample blocks approval. The 50 trials count as one native test. They exercise the port alone. Use `props` for rules that must also hold on the original. Neither sample proves equivalence for every input.
+
 ## Freeze properties
 
 Compare a [handwritten Blood port](../examples/escape/port.blood) with Python’s `html.escape`. Use the [repository examples](install.md#use-the-repository-examples) and [native tools](install.md#install-a-compiler-for-the-node-cli) with Python 3.11+. Only run trusted code. Start with a fresh `.ports/html` workspace.
