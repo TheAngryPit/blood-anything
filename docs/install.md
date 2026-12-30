@@ -60,8 +60,8 @@ Homebrew includes Blood. Otherwise, if it’s not already available, the next co
 
 ```sh
 blood-anything toolchain info
-blood-anything toolchain install "$HOME/.local/share/blood-0.0.19"
-export PATH="$HOME/.local/share/blood-0.0.19:$PATH"
+blood-anything toolchain install "$HOME/.local/share/blood-0.0.28"
+export PATH="$HOME/.local/share/blood-0.0.28:$PATH"
 blood-anything doctor --build --language typescript
 ```
 
@@ -73,7 +73,7 @@ blood-anything toolchain install .ports/compiler --archive blood-release.tgz
 export PATH="$PWD/.ports/compiler:$PATH"
 ```
 
-`doctor --build` compiles a native program, runs one uncached test and compares two answers. With `--language` it also sends three calls through the actual driver on an isolated copy of the packaged pricing function. A tool that only reports a version cannot pass this probe. Select `--language rust` to require a working Rust compiler, or choose `python`, `go`, `ruby`, `javascript` or `typescript`. On Linux x86-64, both frontends default to `BLOOD_CPU=generic` to avoid a test linker error with Blood 0.0.19. An explicit nonempty `BLOOD_CPU` takes precedence. Keep the same setting for verification and delivery.
+`doctor --build` compiles a native program, runs one uncached test and compares two answers. With `--language` it also sends three calls through the actual driver on an isolated copy of the packaged pricing function. A tool that only reports a version cannot pass this probe. Select `--language rust` to require a working Rust compiler, or choose `python`, `go`, `ruby`, `c`, `bash`, `javascript` or `typescript`. On Linux x86-64, both frontends default to `BLOOD_CPU=generic` to avoid a test linker error with Blood 0.0.19. An explicit nonempty `BLOOD_CPU` takes precedence. Keep the same setting for verification and delivery.
 
 Blood Anything builds generated code in temporary workspaces. These builds ignore the shell’s `BLOOD_DB` so they cannot rebind the compiler store for your own project.
 
