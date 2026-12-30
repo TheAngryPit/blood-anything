@@ -50,6 +50,10 @@ jobs:
           node bin/blood-anything.mjs toolchain fetch "$RUNNER_TEMP/blood-release.tgz" --compiler-version "${{ matrix.blood }}"
           node bin/blood-anything.mjs toolchain install "$RUNNER_TEMP/blood" --archive "$RUNNER_TEMP/blood-release.tgz" --compiler-version "${{ matrix.blood }}"
           echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+      - name: Fetch the pinned verify test dependency
+        if: matrix.blood == '0.0.28'
+        working-directory: cli/toolchain/verify-0.0.28
+        run: blood pkg fetch
       - name: Prepare Homebrew formula test tools
         if: runner.os == 'macOS'
         env:
@@ -59,6 +63,8 @@ jobs:
           brew install-bundler-gems --add-groups=formula_test
           brew ruby -- scripts/test_formula.rb --check-tools "$(dirname "$(command -v node)")"
       - name: Check locked Node CLI and npx from the packed archive
+        env:
+          BLOOD_ANYTHING_REQUIRE_VERIFY: ${{ matrix.blood == '0.0.28' && '1' || '0' }}
         run: |
           node bin/blood-anything.mjs doctor --build --language rust
           node bin/blood-anything.mjs doctor --build --language c

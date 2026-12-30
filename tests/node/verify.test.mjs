@@ -24,7 +24,10 @@ test "one cent changes the balance" {
 }
 `;
   writeFileSync(join(dir, "port_tests.blood"), tests.replaceAll("\n", "\r\n"));
-  if (!/^blood 0\.0\.(26|28)(?:\s|$)/.test(compilerVersion())) {
+  const compiler = compilerVersion();
+  const required = process.env.BLOOD_ANYTHING_REQUIRE_VERIFY === "1";
+  if (required) assert.match(compiler, /^blood 0\.0\.28(?:\s|$)/);
+  if (!/^blood 0\.0\.(26|28)(?:\s|$)/.test(compiler)) {
     await assert.rejects(
       gate(dir),
       /pkg\/verify requires Blood 0\.0\.26 or 0\.0\.28/,
@@ -38,6 +41,7 @@ test "one cent changes the balance" {
     if (!error.message.includes("official dependency verify is not cached"))
       throw error;
     assert.throws(() => approved(dir));
+    if (required) throw error;
     return t.skip(
       "Run blood pkg fetch with the matching verify lock as described in docs/gate.md",
     );
