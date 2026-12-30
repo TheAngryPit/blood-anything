@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { bind, call } from "@vincentkoc/blood-anything";
 import { fixture } from "./fixture.mjs";
+import { runnerName } from "../../cli/system.mjs";
 import { approved, gate } from "../../cli/gate.mjs";
 import { switchRoute } from "../../cli/route.mjs";
 
@@ -26,7 +27,7 @@ test("a running JS consumer sees shadow, enable and rollback without patching th
   assert.equal(fee(0), true);
   assert.deepEqual(call(dir, [[0], [-2]]), [true, false]);
   assert.throws(() => fee(1.5), /signed 32-bit/);
-  writeFileSync(join(dir, ".blood", "runner"), "not a binary");
+  writeFileSync(join(dir, ".blood", runnerName), "not a binary");
   assert.throws(() => fee(10), /runner changed/);
   switchRoute(dir, "original");
   assert.equal(fee(1.5), true);

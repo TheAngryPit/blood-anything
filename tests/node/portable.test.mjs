@@ -12,7 +12,7 @@ import {
 import { fixture, project } from "./fixture.mjs";
 import { prepare, record } from "../../cli/workspace.mjs";
 import { convert } from "../../cli/convert.mjs";
-import { root, save, digest, readJson } from "../../cli/system.mjs";
+import { runnerName, root, save, digest, readJson } from "../../cli/system.mjs";
 import { contract, renderContract } from "../../cli/portable.mjs";
 
 async function recording(t) {
@@ -35,7 +35,9 @@ test("save before implementing Blood and replay without source or workspace", as
   assert.equal(saved.status, "SAVED");
   assert.equal(saved.total, 3);
   assert.equal(sha256, digest(readFileSync(file)));
-  assert.equal(lstatSync(file).mode & 0o077, 0);
+  assert(lstatSync(file).isFile());
+  if (process.platform !== "win32")
+    assert.equal(lstatSync(file).mode & 0o077, 0);
   assert(!readFileSync(file, "utf8").includes(base));
   await assert.rejects(contract(["save", dir, file]), /EEXIST/);
   assert.equal(existsSync(join(dir, "gate.json")), false);
@@ -111,7 +113,7 @@ test("approved samples include every probe and keep tests, predicates and tagged
   assert.deepEqual(saved.groups, report.groups);
   assert.equal(saved.min_native_tests, 2);
   copyFileSync(join(dir, "port.blood"), port);
-  const changed = join(dir, ".blood", "runner");
+  const changed = join(dir, ".blood", runnerName);
   writeFileSync(changed, "changed");
   await assert.rejects(
     contract(["save", dir, file + ".stale"]),

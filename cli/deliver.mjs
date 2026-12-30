@@ -2,7 +2,15 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { outcome } from "./outcomes.mjs";
 import { approved } from "./gate.mjs";
-import { digest, ensure, root, save, write, newDirectory } from "./system.mjs";
+import {
+  digest,
+  ensure,
+  root,
+  runnerName,
+  save,
+  write,
+  newDirectory,
+} from "./system.mjs";
 import { inputs } from "./contract.mjs";
 import { readRows } from "./workspace.mjs";
 import { replay } from "./native.mjs";
@@ -64,7 +72,7 @@ export function bundle(dir, destination) {
     "runner changed during export",
   );
   newDirectory(destination);
-  write(join(destination, "runner"), data, 0o700);
+  write(join(destination, runnerName), data, 0o700);
   for (const [name, bytes] of Object.entries(bindings))
     write(join(destination, name), bytes);
   save(join(destination, "contract.json"), contract);

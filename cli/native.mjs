@@ -3,7 +3,7 @@ import { compilerEnv } from "./toolchain/environment.mjs";
 import { compilerRequirement, supportsCompiler } from "./toolchain/release.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { ensure, digest, root, run } from "./system.mjs";
+import { ensure, digest, executableName, root, run } from "./system.mjs";
 import { nativeValue, outcome } from "./outcomes.mjs";
 import { results } from "./contract.mjs";
 
@@ -74,8 +74,9 @@ export function compile(dir, { entry, tests = false, name = "runner" } = {}) {
     run("blood", args, { cwd: dir, timeout: 120000, env });
   execute("check");
   execute("lint");
-  execute("build", ...(entry ? [entry] : []), "-o", name);
-  const path = resolve(dir, name);
+  const executable = executableName(name);
+  execute("build", ...(entry ? [entry] : []), "-o", executable);
+  const path = resolve(dir, executable);
   const binary = readFileSync(path);
   ensure(binary.length > 0, "empty native executable");
   let testCount = 0;

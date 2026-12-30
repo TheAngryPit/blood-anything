@@ -5,14 +5,14 @@ import { join } from "node:path";
 import { fixture } from "./fixture.mjs";
 import { approved, gate, sealedObservations } from "../../cli/gate.mjs";
 import { recording } from "../../cli/workspace.mjs";
-import { readJson, save } from "../../cli/system.mjs";
+import { runnerName, readJson, save } from "../../cli/system.mjs";
 
 test("sample reuse preserves hashes without granting execution", async (t) => {
   const { src, dir } = await fixture(t);
   await gate(dir, { seed: 42, count: 5 });
   const { calls, expected } = approved(dir);
   unlinkSync(src);
-  unlinkSync(join(dir, ".blood", "runner"));
+  unlinkSync(join(dir, ".blood", runnerName));
   const pinned = recording(dir);
   const history = sealedObservations(pinned);
   assert.deepEqual(history.calls, calls);

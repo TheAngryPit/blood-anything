@@ -7,6 +7,7 @@ import {
   write,
   run,
   requireExecutable,
+  runnerName,
 } from "./system.mjs";
 import { stable } from "./gate.mjs";
 import { bindingFiles, bundleContract } from "./deliver.mjs";
@@ -53,7 +54,9 @@ export function replayClient(doc, client) {
   return scratch((cwd) => {
     // Only a fixed list of verified regular files enters the temporary directory.
     for (const name of clientNames(doc.result)) {
-      const path = join(client, name);
+      // The saved contract uses the same logical key on every host.
+      const file = name === "runner" ? runnerName : name;
+      const path = join(client, file);
       ensure(
         lstatSync(path).isFile(),
         "expected a regular bundle file: " + name,
@@ -64,7 +67,7 @@ export function replayClient(doc, client) {
         digest(data) === doc.client[name],
         "export changed since approval: " + name,
       );
-      write(join(cwd, name), data, name === "runner" ? 0o700 : 0o600);
+      write(join(cwd, file), data, name === "runner" ? 0o700 : 0o600);
     }
     const evaluate = (rows) =>
       JSON.parse(

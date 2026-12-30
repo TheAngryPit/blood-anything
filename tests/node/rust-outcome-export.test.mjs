@@ -8,7 +8,7 @@ import { convert } from "../../cli/convert.mjs";
 import { bundle, call } from "../../cli/deliver.mjs";
 import { library } from "../../cli/library.mjs";
 import { confidence } from "../../cli/confidence.mjs";
-import { save } from "../../cli/system.mjs";
+import { runnerName, save } from "../../cli/system.mjs";
 
 for (const [type, first, last, answers, variants] of [
   ["Option<i32>", "None", "Some(x)", [null, 0, 1], { none: 1, some: 2 }],
@@ -54,7 +54,7 @@ for (const [type, first, last, answers, variants] of [
         "contract.json",
         "index.mjs",
         "outcomes.mjs",
-        "runner",
+        runnerName,
       ]);
       rmSync(src);
       rmSync(dir, { recursive: true });

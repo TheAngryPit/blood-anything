@@ -110,7 +110,7 @@ node --input-type=module -e '
 printf '%s\n' '[{"a0":4999,"a1":false}]' | .ports/distribution/runner
 ```
 
-The new directory contains the tested `runner`, a public `contract.json` and `index.mjs`. No original source or recorded data is copied. The binary is for the build OS and architecture. Node 24+ validates the binary fingerprint, argument types and recorded integer bounds. Direct executable users must enforce the contract themselves. The runner reads a JSON array of objects keyed by positional index and emits one JSON value per line.
+The new directory contains the tested `runner` (`runner.exe` on Windows), a public `contract.json` and `index.mjs`. No original source or recorded data is copied. The binary is for the build OS and architecture. Node 24+ validates the binary fingerprint, argument types and recorded integer bounds. Direct executable users must enforce the contract themselves. The runner reads a JSON array of objects keyed by positional index and emits one JSON value per line.
 
 An export is independent. Disabling a wrapper or changing a gate does not revoke an existing copy. Keep the previous deployment available for rollback.
 

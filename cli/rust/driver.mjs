@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
-import { run, ensure } from "../system.mjs";
+import { run, ensure, executableName } from "../system.mjs";
 import { outcome } from "../outcomes.mjs";
 import { wireType } from "./types.mjs";
 import { encode, decode } from "./protocol.mjs";
@@ -55,6 +55,7 @@ function driver(name, shape) {
 }
 
 export function rustDriver(source, name, shape, dir) {
+  const observer = executableName("observe");
   copyFileSync(source, join(dir, "subject.rs"));
   writeFileSync(join(dir, "observer.rs"), driver(name, shape));
   try {
@@ -66,7 +67,7 @@ export function rustDriver(source, name, shape, dir) {
         "overflow-checks=yes",
         "observer.rs",
         "-o",
-        "observe",
+        observer,
       ],
       { cwd: dir, timeout: 120000 },
     );
@@ -84,7 +85,7 @@ export function rustDriver(source, name, shape, dir) {
   }
   return (rows) => {
     const nonce = randomBytes(16);
-    const values = run(join(dir, "observe"), [], {
+    const values = run(join(dir, observer), [], {
       cwd: dirname(source),
       input: encode(rows, nonce),
       quiet: true,
