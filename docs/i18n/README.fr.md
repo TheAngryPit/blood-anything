@@ -4,11 +4,11 @@
 
 Blood Anything traduit les fonctions prises en charge en **Python, JavaScript, TypeScript, Ruby, Go et Rust** en fichiers `.blood` modifiables. Il compile le portage et exécute les deux versions avec les mêmes entrées. En cas de différence, vous voyez l’entrée et les deux résultats avant de modifier un appelant.
 
-[Blood](https://github.com/anomalyco/blood/tree/v0.0.19) est un langage système en pré-alpha avec une syntaxe proche de Rust. Il vérifie la propriété des données à la compilation et produit des exécutables natifs sans ramasse-miettes.
+[Blood](https://github.com/anomalyco/blood/tree/v0.0.28) est un langage système en pré-alpha avec une syntaxe proche de Rust. Il vérifie la propriété des données à la compilation et produit des exécutables natifs sans ramasse-miettes.
 
 ![La mascotte rouge de Blood branche un énorme câble sur un panneau de brassage lumineux.](../assets/signal-check.jpg)
 
-[![Node.js 24+](../assets/node.svg)](../../package.json) [![Blood 0.0.19](../assets/blood.svg)](https://github.com/anomalyco/blood/releases/tag/v0.0.19) [![Soutenir vincentkoc](../assets/sponsor.svg)](https://github.com/sponsors/vincentkoc)
+[![Node.js 24+](../assets/node.svg)](../../package.json) [![Blood 0.0.28](../assets/blood.svg)](https://github.com/anomalyco/blood/releases/tag/v0.0.28) [![Soutenir vincentkoc](../assets/sponsor.svg)](https://github.com/sponsors/vincentkoc)
 
 [English](../../README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · **Français** · [Deutsch](README.de.md) · [Русский](README.ru.md)
 
@@ -49,7 +49,7 @@ pub fn port(a0: i64, a1: bool) -> i64 {
 }
 ```
 
-Avec [Blood 0.0.19 et Clang 16+](../install.md#install-a-compiler-for-the-node-cli), lancez la démonstration installée dans un nouveau répertoire.
+Avec [Blood 0.0.28 et Clang 16+](../install.md#install-a-compiler-for-the-node-cli), lancez la démonstration installée dans un nouveau répertoire.
 
 ```sh
 blood-anything convert examples/pricing.mjs shipping .ports/fees --cases examples/cases.json

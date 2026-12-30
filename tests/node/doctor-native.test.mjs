@@ -45,6 +45,7 @@ test("doctor and convert distinguish an unsupported compiler from a missing one"
     "0.0.22",
     "0.0.25",
     "0.0.26",
+    "0.0.28",
   ]) {
     assert.ok(doc.checks.blood.remedy.includes(version));
     assert.ok(output.includes(version));
@@ -140,4 +141,18 @@ test("temporary native builds leave the caller's BLOOD_DB untouched", (t) => {
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.equal(JSON.parse(result.stdout).checks.native.tests, 1);
   assert.equal(existsSync(store), false);
+});
+
+test("doctor probes the C and Bash source drivers as well as native Blood", () => {
+  for (const [language, required] of [
+    ["c", ["blood", "clang", "native", "source"]],
+    ["bash", ["blood", "clang", "bash", "native", "source"]],
+  ]) {
+    const report = doctor([], { build: true, language });
+    assert.equal(report.status, "OK", JSON.stringify(report));
+    assert.deepEqual(report.required, required);
+    assert.equal(report.checks.source.language, language);
+    assert.equal(report.checks.source.matched, 3);
+    assert.equal(report.checks.native.tests, 1);
+  }
 });

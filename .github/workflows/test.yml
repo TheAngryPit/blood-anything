@@ -16,8 +16,16 @@ jobs:
         include:
           - os: ubuntu-24.04
             python: "3.11"
+            blood: "0.0.28"
+          - os: ubuntu-24.04
+            python: "3.11"
+            blood: "0.0.19"
           - os: macos-15
             python: "3.14"
+            blood: "0.0.28"
+          - os: macos-15
+            python: "3.14"
+            blood: "0.0.19"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -39,8 +47,8 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           node scripts/check_distributions.mjs
-          node bin/blood-anything.mjs toolchain fetch "$RUNNER_TEMP/blood-release.tgz"
-          node bin/blood-anything.mjs toolchain install "$RUNNER_TEMP/blood" --archive "$RUNNER_TEMP/blood-release.tgz"
+          node bin/blood-anything.mjs toolchain fetch "$RUNNER_TEMP/blood-release.tgz" --compiler-version "${{ matrix.blood }}"
+          node bin/blood-anything.mjs toolchain install "$RUNNER_TEMP/blood" --archive "$RUNNER_TEMP/blood-release.tgz" --compiler-version "${{ matrix.blood }}"
           echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
       - name: Prepare Homebrew formula test tools
         if: runner.os == 'macOS'
@@ -53,6 +61,8 @@ jobs:
       - name: Check locked Node CLI and npx from the packed archive
         run: |
           node bin/blood-anything.mjs doctor --build --language rust
+          node bin/blood-anything.mjs doctor --build --language c
+          node bin/blood-anything.mjs doctor --build --language bash
           npm run format:check
           npm run docs:check
           npm run test:types
@@ -65,10 +75,11 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_ANALYTICS: "1"
         run: |
+          node bin/blood-anything.mjs toolchain fetch "$RUNNER_TEMP/blood-stable.tgz" --compiler-version 0.0.19
           source_url=$(sed -n 's/^  url "\(.*\)"$/\1/p' Formula/blood-anything.rb)
           curl --fail --location --silent --show-error \
             "$source_url" \
             --output "$RUNNER_TEMP/blood-anything-source.tar.gz"
-          brew ruby -- scripts/test_formula.rb "$RUNNER_TEMP/blood-release.tgz" "$RUNNER_TEMP/blood-anything-source.tar.gz" "$(dirname "$(command -v node)")"
+          brew ruby -- scripts/test_formula.rb "$RUNNER_TEMP/blood-stable.tgz" "$RUNNER_TEMP/blood-anything-source.tar.gz" "$(dirname "$(command -v node)")"
       - name: Verify project-scoped skill installation
         run: python scripts/check_skill.py

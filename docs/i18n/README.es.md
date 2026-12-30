@@ -4,11 +4,11 @@
 
 Blood Anything traduce funciones compatibles de **Python, JavaScript, TypeScript, Ruby, Go y Rust** a archivos `.blood` editables. Compila la versión portada y ejecuta ambas versiones con las mismas entradas. Si difieren, ves la entrada y los dos resultados antes de cambiar una llamada.
 
-[Blood](https://github.com/anomalyco/blood/tree/v0.0.19) es un lenguaje de sistemas en fase prealfa con sintaxis similar a Rust. Comprueba la propiedad de los datos al compilar y genera binarios nativos sin recolector de basura.
+[Blood](https://github.com/anomalyco/blood/tree/v0.0.28) es un lenguaje de sistemas en fase prealfa con sintaxis similar a Rust. Comprueba la propiedad de los datos al compilar y genera binarios nativos sin recolector de basura.
 
 ![La mascota roja de Blood conecta un cable enorme a un panel de conexiones iluminado.](../assets/signal-check.jpg)
 
-[![Node.js 24+](../assets/node.svg)](../../package.json) [![Blood 0.0.19](../assets/blood.svg)](https://github.com/anomalyco/blood/releases/tag/v0.0.19) [![Patrocina a vincentkoc](../assets/sponsor.svg)](https://github.com/sponsors/vincentkoc)
+[![Node.js 24+](../assets/node.svg)](../../package.json) [![Blood 0.0.28](../assets/blood.svg)](https://github.com/anomalyco/blood/releases/tag/v0.0.28) [![Patrocina a vincentkoc](../assets/sponsor.svg)](https://github.com/sponsors/vincentkoc)
 
 [English](../../README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · **Español** · [Français](README.fr.md) · [Deutsch](README.de.md) · [Русский](README.ru.md)
 
@@ -49,7 +49,7 @@ pub fn port(a0: i64, a1: bool) -> i64 {
 }
 ```
 
-Con [Blood 0.0.19 y Clang 16+](../install.md#install-a-compiler-for-the-node-cli), ejecuta la demostración instalada en un directorio nuevo.
+Con [Blood 0.0.28 y Clang 16+](../install.md#install-a-compiler-for-the-node-cli), ejecuta la demostración instalada en un directorio nuevo.
 
 ```sh
 blood-anything convert examples/pricing.mjs shipping .ports/fees --cases examples/cases.json

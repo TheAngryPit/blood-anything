@@ -1,6 +1,6 @@
 # Move a small application to Blood
 
-The [shop example](../examples/shop) has two function boundaries. TypeScript decides whether an account qualifies for free shipping. JavaScript computes the fee. The original CLI and the reviewed Blood entry point connect the same two functions. The packaged example needs Node 24+, Blood 0.0.19 and Clang 16+.
+The [shop example](../examples/shop) has two function boundaries. TypeScript decides whether an account qualifies for free shipping. JavaScript computes the fee. The original CLI and the reviewed Blood entry point connect the same two functions. The packaged example needs Node 24+, a [supported Blood compiler](install.md#install-a-compiler-for-the-node-cli) and Clang 16+.
 
 ## Inspect before executing
 
