@@ -42,6 +42,7 @@ function invoke(exe, args, env = npmEnv, status = 0) {
 try {
   let binary = process.argv[2] && resolve(process.argv[2]);
   let installRoot = process.argv[3] ? resolve(process.argv[3]) : repo;
+  const expectedPin = process.argv[4] ?? "0.0.28";
   if (!binary) {
     const packed = JSON.parse(
       invoke("npm", ["pack", "--json", "--pack-destination", cwd, repo]),
@@ -106,7 +107,7 @@ try {
   const run = (args, status = 0) =>
     JSON.parse(invoke(binary, [...args, "--json"], env, status));
   const pin = run(["toolchain", "info"]);
-  assert.equal(pin.version, "0.0.28");
+  assert.equal(pin.version, expectedPin);
   assert.equal(run(["toolchain", "guide", "std"]).topic, "std");
   assert.match(pin.sha256, /^[a-f0-9]{64}$/);
   const doctor = run(["doctor", "--language", "typescript", "--build"]);
