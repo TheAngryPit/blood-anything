@@ -75,7 +75,10 @@ export async function provision(action, dest, archive, pin = release()) {
 
 export async function toolchain([action = "info", dest], flags = {}) {
   if (action === "guide") {
-    ensure(flags.archive === undefined, "toolchain guide accepts no archive");
+    ensure(
+      flags.archive === undefined && flags["compiler-version"] === undefined,
+      "toolchain guide reads the compiler on PATH and accepts no archive or compiler version",
+    );
     return compilerGuide(dest);
   }
   if (action === "info") {
@@ -83,15 +86,27 @@ export async function toolchain([action = "info", dest], flags = {}) {
       !dest && flags.archive === undefined,
       "toolchain info accepts no destination or archive",
     );
-    return { status: "OK", ...release() };
+    return {
+      status: "OK",
+      ...release(process.platform, process.arch, flags["compiler-version"]),
+    };
   }
-  return provision(action, dest, flags.archive);
+  return provision(
+    action,
+    dest,
+    flags.archive,
+    release(process.platform, process.arch, flags["compiler-version"]),
+  );
 }
 export const toolchainCommands = {
   toolchain: [
     "[ACTION] [TOPIC_OR_DEST]",
     "Compiler info, guide [TOPIC], fetch NEW_FILE or install NEW_DIR",
     {
+      "compiler-version": {
+        type: "string",
+        description: "Choose a pinned compiler release (0.0.19 or 0.0.28)",
+      },
       archive: {
         type: "string",
         description: "Verify and install this local release archive offline",

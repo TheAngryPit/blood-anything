@@ -13,7 +13,7 @@ See [installation](install.md), [translation](conversion.md), [project migration
 | Invocation | Purpose | Options |
 | --- | --- | --- |
 | `doctor` | Check Blood, Clang and optional source runtimes | `--language VALUE`, `--build` |
-| `toolchain [ACTION] [TOPIC_OR_DEST]` | Compiler info, guide [TOPIC], fetch NEW_FILE or install NEW_DIR | `--archive VALUE` |
+| `toolchain [ACTION] [TOPIC_OR_DEST]` | Compiler info, guide [TOPIC], fetch NEW_FILE or install NEW_DIR | `--compiler-version VALUE`, `--archive VALUE` |
 
 ## Choose a boundary
 

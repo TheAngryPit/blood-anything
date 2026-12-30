@@ -11,9 +11,9 @@ const formula = readFileSync(
   "utf8",
 );
 const pins = [
-  ["on_macos", release("darwin", "arm64")],
-  ["on_arm", release("linux", "arm64")],
-  ["on_intel", release("linux", "x64")],
+  ["on_macos", release("darwin", "arm64", "0.0.19")],
+  ["on_arm", release("linux", "arm64", "0.0.19")],
+  ["on_intel", release("linux", "x64", "0.0.19")],
 ];
 assert.equal(formula.match(/resource "blood" do/g)?.length, pins.length);
 for (const [block, expected] of pins) {

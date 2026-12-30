@@ -18,6 +18,8 @@ const extensions = {
   ruby: "rb",
   go: "go",
   rust: "rs",
+  c: "c",
+  bash: "sh",
 };
 const supportedLanguages = Object.keys(extensions);
 function pricing(language) {
@@ -45,6 +47,7 @@ const tools = {
     "Standalone Rust sources need rustc 1.63 or later on PATH. If rustup is installed, check rustup toolchain list and select a working toolchain.",
   ],
   go: ["version", "Go sources need Go 1.19 or later."],
+  bash: ["--version", "Bash sources need Bash on PATH."],
 };
 
 function check(name, flag, remedy) {
@@ -61,6 +64,7 @@ function check(name, flag, remedy) {
       ruby: major > 2 || (major === 2 && minor >= 6),
       rustc: major > 1 || (major === 1 && minor >= 63),
       go: major > 1 || (major === 1 && minor >= 19),
+      bash: major >= 3,
     }[name];
     return valid
       ? { version: banner, ok: true }
@@ -151,6 +155,8 @@ const runtimes = {
   ruby: "ruby",
   go: "go",
   rust: "rustc",
+  c: "clang",
+  bash: "bash",
 };
 export function doctor(_, flags = {}) {
   if (flags.language !== undefined)
@@ -163,7 +169,8 @@ export function doctor(_, flags = {}) {
   );
   checks.node = { ok: true, version: process.version };
   const required = ["blood", "clang"];
-  if (flags.language) required.push(runtimes[flags.language]);
+  if (flags.language && !required.includes(runtimes[flags.language]))
+    required.push(runtimes[flags.language]);
   if (flags.build) {
     required.push("native");
     if (flags.language && checks[runtimes[flags.language]].ok) {

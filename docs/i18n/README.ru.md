@@ -4,11 +4,11 @@
 
 Blood Anything переводит поддерживаемые функции на **Python, JavaScript, TypeScript, Ruby, Go и Rust** в редактируемые файлы `.blood`. Он компилирует перенесённый код и запускает обе версии с одинаковыми входными данными. При расхождении вы увидите вход и оба результата до изменения вызывающего кода.
 
-[Blood](https://github.com/anomalyco/blood/tree/v0.0.19) — системный язык на стадии pre-alpha с синтаксисом, похожим на Rust. Он проверяет владение данными при компиляции и создаёт нативные программы без сборщика мусора.
+[Blood](https://github.com/anomalyco/blood/tree/v0.0.28) — системный язык на стадии pre-alpha с синтаксисом, похожим на Rust. Он проверяет владение данными при компиляции и создаёт нативные программы без сборщика мусора.
 
 ![Красный талисман Blood вставляет огромный штекер в светящееся гнездо коммутационной панели.](../assets/signal-check.jpg)
 
-[![Node.js версии 24 и выше](../assets/node.svg)](../../package.json) [![Blood 0.0.19](../assets/blood.svg)](https://github.com/anomalyco/blood/releases/tag/v0.0.19) [![Поддержать vincentkoc](../assets/sponsor.svg)](https://github.com/sponsors/vincentkoc)
+[![Node.js версии 24 и выше](../assets/node.svg)](../../package.json) [![Blood 0.0.28](../assets/blood.svg)](https://github.com/anomalyco/blood/releases/tag/v0.0.28) [![Поддержать vincentkoc](../assets/sponsor.svg)](https://github.com/sponsors/vincentkoc)
 
 [English](../../README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · **Русский**
 
@@ -49,7 +49,7 @@ pub fn port(a0: i64, a1: bool) -> i64 {
 }
 ```
 
-Установите [Blood 0.0.19 и Clang 16+](../install.md#install-a-compiler-for-the-node-cli) и запустите установленный пример в новом каталоге.
+Установите [Blood 0.0.28 и Clang 16+](../install.md#install-a-compiler-for-the-node-cli) и запустите установленный пример в новом каталоге.
 
 ```sh
 blood-anything convert examples/pricing.mjs shipping .ports/fees --cases examples/cases.json

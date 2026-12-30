@@ -4,11 +4,11 @@
 
 Blood Anything은 지원 범위에 해당하는 **Python, JavaScript, TypeScript, Ruby, Go, Rust** 함수를 수정 가능한 `.blood` 파일로 변환합니다. 이식한 코드를 컴파일하고 같은 입력으로 두 버전을 실행합니다. 결과가 다르면 호출부를 바꾸기 전에 입력과 양쪽 결과를 확인할 수 있습니다.
 
-[Blood](https://github.com/anomalyco/blood/tree/v0.0.19)는 Rust와 비슷한 문법을 가진 프리알파 단계의 시스템 프로그래밍 언어입니다. 컴파일 시점에 소유권을 검사하며 가비지 컬렉터 없이 동작하는 네이티브 바이너리를 만듭니다.
+[Blood](https://github.com/anomalyco/blood/tree/v0.0.28)는 Rust와 비슷한 문법을 가진 프리알파 단계의 시스템 프로그래밍 언어입니다. 컴파일 시점에 소유권을 검사하며 가비지 컬렉터 없이 동작하는 네이티브 바이너리를 만듭니다.
 
 ![Blood의 빨간 마스코트가 빛나는 패치 패널에 커다란 케이블을 꽂고 있습니다.](../assets/signal-check.jpg)
 
-[![Node.js 24 이상](../assets/node.svg)](../../package.json) [![Blood 0.0.19](../assets/blood.svg)](https://github.com/anomalyco/blood/releases/tag/v0.0.19) [![vincentkoc 후원하기](../assets/sponsor.svg)](https://github.com/sponsors/vincentkoc)
+[![Node.js 24 이상](../assets/node.svg)](../../package.json) [![Blood 0.0.28](../assets/blood.svg)](https://github.com/anomalyco/blood/releases/tag/v0.0.28) [![vincentkoc 후원하기](../assets/sponsor.svg)](https://github.com/sponsors/vincentkoc)
 
 [English](../../README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · **한국어** · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Русский](README.ru.md)
 
@@ -49,7 +49,7 @@ pub fn port(a0: i64, a1: bool) -> i64 {
 }
 ```
 
-[Blood 0.0.19와 Clang 16+](../install.md#install-a-compiler-for-the-node-cli)를 준비한 뒤 새 디렉터리에서 설치된 데모를 실행하세요.
+[Blood 0.0.28와 Clang 16+](../install.md#install-a-compiler-for-the-node-cli)를 준비한 뒤 새 디렉터리에서 설치된 데모를 실행하세요.
 
 ```sh
 blood-anything convert examples/pricing.mjs shipping .ports/fees --cases examples/cases.json

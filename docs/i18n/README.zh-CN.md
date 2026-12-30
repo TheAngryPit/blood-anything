@@ -4,11 +4,11 @@
 
 Blood Anything 将受支持的 **Python、JavaScript、TypeScript、Ruby、Go 和 Rust** 函数转换为可编辑的 `.blood` 文件。它编译移植后的代码，并用相同输入运行两个版本。如果结果不同，你会先看到输入和双方结果，再决定是否修改调用方。
 
-[Blood](https://github.com/anomalyco/blood/tree/v0.0.19) 是一门处于 pre-alpha 阶段的系统编程语言，语法类似 Rust。它在编译时检查所有权，生成不需要垃圾回收器的原生二进制程序。
+[Blood](https://github.com/anomalyco/blood/tree/v0.0.28) 是一门处于 pre-alpha 阶段的系统编程语言，语法类似 Rust。它在编译时检查所有权，生成不需要垃圾回收器的原生二进制程序。
 
 ![Blood 的红色吉祥物正把一根巨大的电缆插入配线架上发光的插孔。](../assets/signal-check.jpg)
 
-[![Node.js 24+](../assets/node.svg)](../../package.json) [![Blood 0.0.19](../assets/blood.svg)](https://github.com/anomalyco/blood/releases/tag/v0.0.19) [![赞助 vincentkoc](../assets/sponsor.svg)](https://github.com/sponsors/vincentkoc)
+[![Node.js 24+](../assets/node.svg)](../../package.json) [![Blood 0.0.28](../assets/blood.svg)](https://github.com/anomalyco/blood/releases/tag/v0.0.28) [![赞助 vincentkoc](../assets/sponsor.svg)](https://github.com/sponsors/vincentkoc)
 
 [English](../../README.md) · **简体中文** · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Русский](README.ru.md)
 
@@ -49,7 +49,7 @@ pub fn port(a0: i64, a1: bool) -> i64 {
 }
 ```
 
-准备好 [Blood 0.0.19 和 Clang 16+](../install.md#install-a-compiler-for-the-node-cli) 后，在一个新目录中运行已安装的示例。
+准备好 [Blood 0.0.28 和 Clang 16+](../install.md#install-a-compiler-for-the-node-cli) 后，在一个新目录中运行已安装的示例。
 
 ```sh
 blood-anything convert examples/pricing.mjs shipping .ports/fees --cases examples/cases.json

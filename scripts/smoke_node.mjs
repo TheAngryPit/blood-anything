@@ -106,7 +106,7 @@ try {
   const run = (args, status = 0) =>
     JSON.parse(invoke(binary, [...args, "--json"], env, status));
   const pin = run(["toolchain", "info"]);
-  assert.equal(pin.version, "0.0.19");
+  assert.equal(pin.version, "0.0.28");
   assert.equal(run(["toolchain", "guide", "std"]).topic, "std");
   assert.match(pin.sha256, /^[a-f0-9]{64}$/);
   const doctor = run(["doctor", "--language", "typescript", "--build"]);
