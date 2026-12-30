@@ -72,11 +72,16 @@ export function compile(
   { entry, tests = false, name = "runner", verify = false } = {},
 ) {
   const compiler = compilerVersion();
-  if (verify)
+  if (verify) {
+    const version = compiler.split(/\s+/)[1];
     ensure(
-      /^blood 0\.0\.26(?:\s|$)/.test(compiler),
-      "pkg/verify requires Blood 0.0.26",
+      version === "0.0.26" || version === "0.0.28",
+      "pkg/verify requires Blood 0.0.26 or 0.0.28",
     );
+    const pin = version === "0.0.26" ? "verify" : "verify-0.0.28";
+    for (const file of ["package.blood", "package.lock"])
+      copyFileSync(join(root, "cli/toolchain", pin, file), join(dir, file));
+  }
   const { BLOOD_DB, ...env } = compilerEnv();
   const flags = verify ? ["--frozen"] : [];
   const execute = (...args) =>
@@ -110,10 +115,7 @@ export function compilePort(dir, target, test) {
   const verify =
     target.tests !== null &&
     /^\/\/ blood-anything: verify(?:\r?\n|$)/.test(target.tests);
-  if (verify) {
-    for (const file of ["package.blood", "package.lock"])
-      copyFileSync(join(root, "cli/toolchain/verify", file), join(dir, file));
-  } else {
+  if (!verify) {
     writeFileSync(
       join(dir, "package.blood"),
       'Package {\n    name: "replay"\n    version: "0.1.0"\n    entry: "replay.main"\n}\n',

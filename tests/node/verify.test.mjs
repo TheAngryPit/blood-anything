@@ -24,8 +24,11 @@ test "one cent changes the balance" {
 }
 `;
   writeFileSync(join(dir, "port_tests.blood"), tests.replaceAll("\n", "\r\n"));
-  if (!compilerVersion().startsWith("blood 0.0.26 ")) {
-    await assert.rejects(gate(dir), /pkg\/verify requires Blood 0\.0\.26/);
+  if (!/^blood 0\.0\.(26|28)(?:\s|$)/.test(compilerVersion())) {
+    await assert.rejects(
+      gate(dir),
+      /pkg\/verify requires Blood 0\.0\.26 or 0\.0\.28/,
+    );
     return;
   }
   let report;
@@ -36,7 +39,7 @@ test "one cent changes the balance" {
       throw error;
     assert.throws(() => approved(dir));
     return t.skip(
-      "Run blood pkg fetch in cli/toolchain/verify to exercise the property",
+      "Run blood pkg fetch with the matching verify lock as described in docs/gate.md",
     );
   }
   assert.equal(report.status, "PASS");
