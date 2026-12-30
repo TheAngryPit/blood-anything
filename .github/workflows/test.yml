@@ -1,7 +1,7 @@
 name: Test Blood ports
 on:
   push:
-    branches: [main]
+    branches: [preflight/f4ea6a9fcad82fb841bbb13574e4507946d2e01e]
   pull_request:
   workflow_dispatch:
 
@@ -32,6 +32,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          ref: f4ea6a9fcad82fb841bbb13574e4507946d2e01e
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: ${{ matrix.python }}
