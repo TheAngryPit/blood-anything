@@ -69,7 +69,8 @@ repo = Pathname(__dir__).parent
     raise "compiler exposed globally" if (formula.bin/"blood").exist?
     raise "missing standard library" unless (formula.libexec/"toolchain/std-store/sysroot.k2").file?
     system "node", (repo/"scripts/check_guides.mjs").to_s, formula.libexec.to_s, exception: true
-    system "node", (repo/"scripts/smoke_node.mjs").to_s, (formula.bin/"blood-anything").to_s, formula.libexec.to_s, exception: true
+    expected_pin = spec == :stable ? "0.0.19" : "0.0.28"
+    system "node", (repo/"scripts/smoke_node.mjs").to_s, (formula.bin/"blood-anything").to_s, formula.libexec.to_s, expected_pin, exception: true
     puts "Passed isolated #{spec} Homebrew installation and formula test"
   end
 end
