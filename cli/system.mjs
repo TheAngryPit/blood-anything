@@ -65,11 +65,34 @@ export function newDirectory(path, mode = 0o700) {
   mkdirSync(path, { mode });
 }
 
+// Windows can deny replacement (EPERM or EBUSY) while a reader holds the
+// destination open.
+// Retry only the rename, keeping the previous file visible throughout.
+const replaceDelays = [10, 20, 40, 80];
+function replaceFile(source, destination) {
+  let sleeper;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      renameSync(source, destination);
+      return;
+    } catch (error) {
+      if (
+        process.platform !== "win32" ||
+        (error.code !== "EPERM" && error.code !== "EBUSY") ||
+        attempt === replaceDelays.length
+      )
+        throw error;
+      sleeper ??= new Int32Array(new SharedArrayBuffer(4));
+      Atomics.wait(sleeper, 0, 0, replaceDelays[attempt]);
+    }
+  }
+}
+
 export function write(path, data, mode = 0o600) {
   const tmp = join(dirname(path), ".write-" + randomBytes(10).toString("hex"));
   try {
     writeFileSync(tmp, data, { mode, flag: "wx" });
-    renameSync(tmp, path);
+    replaceFile(tmp, path);
   } finally {
     if (existsSync(tmp)) rmSync(tmp);
   }
