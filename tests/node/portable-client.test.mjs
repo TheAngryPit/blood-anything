@@ -15,7 +15,7 @@ import { gate } from "../../cli/gate.mjs";
 import { bundle } from "../../cli/deliver.mjs";
 import { convert } from "../../cli/convert.mjs";
 import { contract } from "../../cli/portable.mjs";
-import { root } from "../../cli/system.mjs";
+import { runnerName, root } from "../../cli/system.mjs";
 
 test("a client replay requires a gate and checks the exact independently exported files", async (t) => {
   const { base, dir, src } = await fixture(t);
@@ -39,19 +39,24 @@ test("a client replay requires a gate and checks the exact independently exporte
   assert.equal(pass.approval, false);
   assert.equal(pass.matched, result.total);
   assert.equal(pass.candidate, "client");
-  for (const name of ["contract.json", "runner", "index.mjs"]) {
+  for (const name of ["contract.json", runnerName, "index.mjs"]) {
     const path = join(out, name);
     const bytes = readFileSync(path);
     writeFileSync(path, "edited");
     await assert.rejects(replay(), /export changed/);
     writeFileSync(path, bytes);
   }
-  const runner = join(out, "runner");
-  chmodSync(runner, 0o600);
-  await assert.rejects(replay(), /execution permission/);
-  chmodSync(runner, 0o700);
+  const runner = join(out, runnerName);
+  if (process.platform !== "win32") {
+    chmodSync(runner, 0o600);
+    await assert.rejects(replay(), /execution permission/);
+    chmodSync(runner, 0o700);
+  }
   renameSync(runner, runner + ".moved");
-  symlinkSync(runner + ".moved", runner);
+  // A junction needs no Windows symlink privilege and is still a non-regular file.
+  if (process.platform === "win32")
+    symlinkSync(dir + ".gone", runner, "junction");
+  else symlinkSync(runner + ".moved", runner);
   await assert.rejects(replay(), /regular bundle file/);
   unlinkSync(runner);
   assert(!existsSync(dir));

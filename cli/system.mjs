@@ -36,6 +36,14 @@ export function readJson(path) {
   }
 }
 
+export function executableName(name) {
+  return process.platform === "win32" && !name.toLowerCase().endsWith(".exe")
+    ? name + ".exe"
+    : name;
+}
+
+export const runnerName = executableName("runner");
+
 export function requireExecutable(path) {
   ensure(lstatSync(path).isFile(), "expected a regular executable");
   try {

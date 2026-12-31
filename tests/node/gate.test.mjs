@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { gate, approved, stable } from "../../cli/gate.mjs";
-import { readJson, run, save } from "../../cli/system.mjs";
+import { runnerName, readJson, run, save } from "../../cli/system.mjs";
 import { summarize } from "../../cli/report.mjs";
 import { fixture, project } from "./fixture.mjs";
 import { prepare, record } from "../../cli/workspace.mjs";
@@ -23,7 +23,7 @@ test("a real approval binds every file including the exact held-out calls", asyn
     ".writer",
     "gate.json",
     "port.blood",
-    ".blood/runner",
+    join(".blood", runnerName),
     ".blood/approval.json",
     ".blood/probes.json",
     "port_tests.blood",

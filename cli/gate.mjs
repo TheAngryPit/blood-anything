@@ -18,6 +18,7 @@ import {
   write,
   version,
   requireExecutable,
+  runnerName,
 } from "./system.mjs";
 import { inputDigest, inputs, results } from "./contract.mjs";
 import { fileHash, load, locked } from "./workspace.mjs";
@@ -225,7 +226,7 @@ export function gate(dir, flags = {}) {
         const runtime = join(dir, ".blood");
         if (!existsSync(runtime)) mkdirSync(runtime, { mode: 0o700 });
         ensure(lstatSync(runtime).isDirectory(), "invalid runner directory");
-        write(join(runtime, "runner"), binary, 0o700);
+        write(join(runtime, runnerName), binary, 0o700);
         save(join(runtime, "probes.json"), { calls, expected });
       }
       save(destination, receipt);
@@ -309,7 +310,7 @@ export function approved(dir) {
       "failed or incomplete challenge; run gate again",
     );
   }
-  const path = join(runtime, "runner");
+  const path = join(runtime, runnerName);
   requireExecutable(path);
   ensure(fileHash(path) === report.binary_sha256, "approved runner changed");
   ensure(

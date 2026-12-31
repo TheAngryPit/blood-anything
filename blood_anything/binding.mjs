@@ -5,7 +5,12 @@ import { readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { isProxy } from "node:util/types";
 
-const runner = fileURLToPath(new URL("./runner", import.meta.url));
+const runner = fileURLToPath(
+  new URL(
+    process.platform === "win32" ? "./runner.exe" : "./runner",
+    import.meta.url,
+  ),
+);
 const contract = JSON.parse(
   readFileSync(new URL("./contract.json", import.meta.url), "utf8"),
 );

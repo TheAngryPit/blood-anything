@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { scratch } from "../../cli/system.mjs";
 import {
   checkCode,
@@ -51,6 +52,10 @@ test("a real native test and stdin runner preserve line breaks and Unicode", () 
   scratch((dir) => {
     const built = compilePort(dir, target, true);
     assert.equal(built.testCount, 1);
+    assert.equal(
+      built.path,
+      join(dir, process.platform === "win32" ? "runner.exe" : "runner"),
+    );
     const rows = [["a\nb"], ["猫🙂"], ['"'], ["\u2028"], [""]];
     assert.deepEqual(replay(built.path, rows, target.result), rows.flat());
   });

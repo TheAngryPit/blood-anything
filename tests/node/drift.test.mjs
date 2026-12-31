@@ -13,7 +13,7 @@ import { drift } from "../../cli/drift.mjs";
 import { render } from "../../cli/main.mjs";
 import { gate, approved } from "../../cli/gate.mjs";
 import { prepare, record } from "../../cli/workspace.mjs";
-import { readJson, save } from "../../cli/system.mjs";
+import { runnerName, readJson, save } from "../../cli/system.mjs";
 
 test("an alternate source can agree without replacing the baseline or its approved runner", async (t) => {
   const { src, dir, base } = await fixture(t);
@@ -39,7 +39,7 @@ test("an alternate source can agree without replacing the baseline or its approv
       " ? n < 0 : n >= 0;}",
   );
   unlinkSync(src);
-  unlinkSync(join(dir, ".blood", "runner"));
+  unlinkSync(join(dir, ".blood", runnerName));
   const changed = await drift([dir], { source: other });
   assert.equal(changed.status, "FAIL");
   assert.deepEqual(changed.first_mismatch.args, [key]);
