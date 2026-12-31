@@ -57,7 +57,8 @@ export function newDirectory(path, mode = 0o700) {
   mkdirSync(path, { mode });
 }
 
-// Windows can deny replacement while a reader holds the destination open.
+// Windows can deny replacement (EPERM or EBUSY) while a reader holds the
+// destination open.
 // Retry only the rename, keeping the previous file visible throughout.
 const replaceDelays = [10, 20, 40, 80];
 function replaceFile(source, destination) {
@@ -69,7 +70,7 @@ function replaceFile(source, destination) {
     } catch (error) {
       if (
         process.platform !== "win32" ||
-        error.code !== "EPERM" ||
+        (error.code !== "EPERM" && error.code !== "EBUSY") ||
         attempt === replaceDelays.length
       )
         throw error;

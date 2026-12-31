@@ -8,6 +8,7 @@ import { readJson, save, scratch } from "../../cli/system.mjs";
 for (const [platform, code, transient, count] of [
   ["win32", "EPERM", true, 3],
   ["win32", "EPERM", false, 5],
+  ["win32", "EBUSY", true, 3],
   ["win32", "ENOENT", false, 1],
   ["linux", "EPERM", false, 1],
 ]) {
