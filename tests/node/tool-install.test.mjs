@@ -42,7 +42,7 @@ test("fetch publishes the exact bytes and leaves a concurrent destination alone"
   assert.ok(!readdirSync(base).some((x) => x.startsWith(".blood-install-")));
 });
 
-function archive(t, { store = true, banner = "blood 0.0.19" } = {}) {
+function archive(t, { store = true, banner = "blood 0.0.28" } = {}) {
   const { base, dir } = project(t);
   const staged = join(base, "fixture"),
     file = join(base, "source.tgz");
@@ -98,8 +98,18 @@ test("incomplete archives, a changed checksum or a wrong version cannot be insta
 });
 
 test("info performs no installation and malformed requests fail before any fetch", async () => {
+  await assert.rejects(
+    toolchain(["guide"], { "compiler-version": "0.0.28" }),
+    /reads the compiler on PATH/,
+  );
   const info = await toolchain([]);
   assert.deepEqual(info, { status: "OK", ...release() });
+  const previous = await toolchain([], { "compiler-version": "0.0.19" });
+  assert.equal(previous.version, "0.0.19");
+  await assert.rejects(
+    toolchain([], { "compiler-version": "0.0.27" }),
+    /no pinned Blood/,
+  );
   for (const args of [
     ["install"],
     ["fetch"],

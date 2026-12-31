@@ -1,7 +1,7 @@
 import { testCount as verifiedCount } from "./toolchain/receipt.mjs";
 import { compilerEnv } from "./toolchain/environment.mjs";
 import { compilerRequirement, supportsCompiler } from "./toolchain/release.mjs";
-import { readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ensure, digest, executableName, root, run } from "./system.mjs";
 import { nativeValue, outcome } from "./outcomes.mjs";
@@ -67,11 +67,25 @@ export function compilerVersion() {
   return version;
 }
 
-export function compile(dir, { entry, tests = false, name = "runner" } = {}) {
+export function compile(
+  dir,
+  { entry, tests = false, name = "runner", verify = false } = {},
+) {
   const compiler = compilerVersion();
+  if (verify) {
+    const version = compiler.split(/\s+/)[1];
+    ensure(
+      version === "0.0.26" || version === "0.0.28",
+      "pkg/verify requires Blood 0.0.26 or 0.0.28",
+    );
+    const pin = version === "0.0.26" ? "verify" : "verify-0.0.28";
+    for (const file of ["package.blood", "package.lock"])
+      copyFileSync(join(root, "cli/toolchain", pin, file), join(dir, file));
+  }
   const { BLOOD_DB, ...env } = compilerEnv();
+  const flags = verify ? ["--frozen"] : [];
   const execute = (...args) =>
-    run("blood", args, { cwd: dir, timeout: 120000, env });
+    run("blood", [...args, ...flags], { cwd: dir, timeout: 120000, env });
   execute("check");
   execute("lint");
   const executable = executableName(name);
@@ -82,7 +96,7 @@ export function compile(dir, { entry, tests = false, name = "runner" } = {}) {
   let testCount = 0;
   if (tests) {
     const report = JSON.parse(
-      run("blood", ["test", "--json", "--engine", "native"], {
+      run("blood", ["test", "--json", "--engine", "native", ...flags], {
         cwd: dir,
         timeout: 120000,
         env: { ...env, BLOOD_NO_VERDICT_CACHE: "1" },
@@ -99,14 +113,19 @@ export function compile(dir, { entry, tests = false, name = "runner" } = {}) {
 
 export function compilePort(dir, target, test) {
   checkCode(target.code);
-  writeFileSync(
-    join(dir, "package.blood"),
-    'Package {\n    name: "replay"\n    version: "0.1.0"\n    entry: "replay.main"\n}\n',
-  );
+  const verify =
+    target.tests !== null &&
+    /^\/\/ blood-anything: verify(?:\r?\n|$)/.test(target.tests);
+  if (!verify) {
+    writeFileSync(
+      join(dir, "package.blood"),
+      'Package {\n    name: "replay"\n    version: "0.1.0"\n    entry: "replay.main"\n}\n',
+    );
+  }
   writeFileSync(join(dir, "main.blood"), harness(target.code, target));
   if (target.tests !== null)
     writeFileSync(join(dir, "port_tests.blood"), target.tests);
-  return compile(dir, { tests: test && target.tests !== null });
+  return compile(dir, { tests: test && target.tests !== null, verify });
 }
 
 export function decode(stdout, count, result) {

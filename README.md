@@ -4,11 +4,11 @@
 
 Blood Anything translates supported functions and small CLI apps from **Python, JavaScript, TypeScript, Ruby, Go, Rust, C and Bash** into editable `.blood` files. It compiles the port and runs both versions on the same inputs. If they disagree, you see the input and both results before you change a caller.
 
-[Blood](https://github.com/anomalyco/blood/tree/v0.0.19) is a pre-alpha systems language with Rust-like syntax. It checks ownership at compile time and builds native binaries without a garbage collector.
+[Blood](https://github.com/anomalyco/blood/tree/v0.0.28) is a pre-alpha systems language with Rust-like syntax. It checks ownership at compile time and builds native binaries without a garbage collector.
 
 ![Blood’s red mascot plugs an oversized cable into a glowing patch bay.](docs/assets/signal-check.jpg)
 
-[![Node.js 24+](docs/assets/node.svg)](package.json) [![Blood 0.0.19](docs/assets/blood.svg)](https://github.com/anomalyco/blood/releases/tag/v0.0.19) [![Sponsor vincentkoc](docs/assets/sponsor.svg)](https://github.com/sponsors/vincentkoc)
+[![Node.js 24+](docs/assets/node.svg)](package.json) [![Blood 0.0.28](docs/assets/blood.svg)](https://github.com/anomalyco/blood/releases/tag/v0.0.28) [![Sponsor vincentkoc](docs/assets/sponsor.svg)](https://github.com/sponsors/vincentkoc)
 
 **English** · [简体中文](docs/i18n/README.zh-CN.md) · [日本語](docs/i18n/README.ja.md) · [한국어](docs/i18n/README.ko.md) · [Español](docs/i18n/README.es.md) · [Français](docs/i18n/README.fr.md) · [Deutsch](docs/i18n/README.de.md) · [Русский](docs/i18n/README.ru.md)
 
@@ -51,7 +51,7 @@ pub fn port(a0: i64, a1: bool) -> i64 {
 }
 ```
 
-With [Blood 0.0.19 and Clang 16+](docs/install.md#install-a-compiler-for-the-node-cli), convert the example in a fresh workspace.
+With [Blood 0.0.28 and Clang 16+](docs/install.md#install-a-compiler-for-the-node-cli), convert the example in a fresh workspace.
 
 ```sh
 blood-anything convert examples/pricing.mjs shipping .ports/fees --cases examples/cases.json --tests examples/port_tests.blood --props examples/properties.json --seed 42

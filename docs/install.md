@@ -52,7 +52,7 @@ Already working in a checkout? Stay at its root. For changes to the CLI itself, 
 
 ## Install a compiler for the Node CLI
 
-The Node CLI accepts Blood [0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19), [0.0.20](https://github.com/anomalyco/blood/releases/tag/v0.0.20), [0.0.21](https://github.com/anomalyco/blood/releases/tag/v0.0.21), [0.0.22](https://github.com/anomalyco/blood/releases/tag/v0.0.22), [0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25) or [0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26) on `PATH`. Use the matching `std-store` and Clang 16+. The built-in installer and Homebrew provision 0.0.19. Each gate receipt records the full banner of the compiler that ran.
+The Node CLI accepts Blood [0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19), [0.0.20](https://github.com/anomalyco/blood/releases/tag/v0.0.20), [0.0.21](https://github.com/anomalyco/blood/releases/tag/v0.0.21), [0.0.22](https://github.com/anomalyco/blood/releases/tag/v0.0.22), [0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25), [0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26) or [0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28) on `PATH`. Use the matching `std-store` and Clang 16+. The built-in installer provisions 0.0.28 by default. The stable Homebrew formula still provisions 0.0.19. Each gate receipt records the full banner of the compiler that ran.
 
 Install Python 3.11+, Ruby 2.6+, Go 1.19+ or `rustc` 1.63+ only to execute those originals. For Rust, check `rustc --version` first. The compiler must support the original syntax. For example, [Rust 1.65](https://blog.rust-lang.org/2022/11/03/Rust-1.65.0/) introduced `let ... else`. If rustup reports a missing manifest, select a working toolchain with `RUSTUP_TOOLCHAIN`.
 
@@ -60,8 +60,8 @@ Homebrew includes Blood. Otherwise, if it’s not already available, the next co
 
 ```sh
 blood-anything toolchain info
-blood-anything toolchain install "$HOME/.local/share/blood-0.0.19"
-export PATH="$HOME/.local/share/blood-0.0.19:$PATH"
+blood-anything toolchain install "$HOME/.local/share/blood-0.0.28"
+export PATH="$HOME/.local/share/blood-0.0.28:$PATH"
 blood-anything doctor --build --language typescript
 ```
 
@@ -73,7 +73,7 @@ blood-anything toolchain install .ports/compiler --archive blood-release.tgz
 export PATH="$PWD/.ports/compiler:$PATH"
 ```
 
-`doctor --build` compiles a native program, runs one uncached test and compares two answers. With `--language` it also sends three calls through the actual driver on an isolated copy of the packaged pricing function. A tool that only reports a version cannot pass this probe. Select `--language rust` to require a working Rust compiler, or choose `python`, `go`, `ruby`, `javascript` or `typescript`. On Linux x86-64, both frontends default to `BLOOD_CPU=generic` to avoid a test linker error with Blood 0.0.19. An explicit nonempty `BLOOD_CPU` takes precedence. Keep the same setting for verification and delivery.
+`doctor --build` compiles a native program, runs one uncached test and compares two answers. With `--language` it also sends three calls through the actual driver on an isolated copy of the packaged pricing function. A tool that only reports a version cannot pass this probe. Select `--language rust` to require a working Rust compiler, or choose `python`, `go`, `ruby`, `c`, `bash`, `javascript` or `typescript`. On Linux x86-64, both frontends default to `BLOOD_CPU=generic` to avoid a test linker error with Blood 0.0.19. An explicit nonempty `BLOOD_CPU` takes precedence. Keep the same setting for verification and delivery.
 
 Blood Anything builds generated code in temporary workspaces. These builds ignore the shell’s `BLOOD_DB` so they cannot rebind the compiler store for your own project.
 
@@ -163,3 +163,5 @@ node scripts/smoke_node.mjs
 The smoke test installs the npm archive in a fresh project and copies its examples out of `node_modules`. It runs `npx`, compares 103 calls without Python on the tool path, catches a planted boundary error and checks a separate consumer. Both the composed and converted shop apps must match eight cases. The converted binary then runs without the shop source or tools on `PATH`.
 
 To test another executable, pass its absolute path. Add the installation root containing `examples/` as a second argument to test the examples it shipped. With just the executable, the script uses the checkout's examples.
+
+To retain the previous pinned compiler, add `--compiler-version 0.0.19` to `toolchain info`, `fetch`, or `install`. The `toolchain guide` command reads the compiler on PATH.

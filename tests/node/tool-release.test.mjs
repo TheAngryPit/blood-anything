@@ -5,15 +5,15 @@ import { release, supportsCompiler } from "../../cli/toolchain/release.mjs";
 test("all supported hosts select a specific Blood release with a fixed size and checksum", () => {
   const hashes = new Set();
   for (const [platform, arch, target, size] of [
-    ["darwin", "arm64", "macos-arm64", 121604720],
-    ["linux", "arm64", "linux-arm64", 122922046],
-    ["linux", "x64", "linux-x86_64", 125343511],
+    ["darwin", "arm64", "macos-arm64", 144471951],
+    ["linux", "arm64", "linux-arm64", 147749385],
+    ["linux", "x64", "linux-x86_64", 149681457],
   ]) {
     const pin = release(platform, arch);
-    assert.equal(pin.version, "0.0.19");
+    assert.equal(pin.version, "0.0.28");
     assert.equal(
       pin.url,
-      "https://github.com/anomalyco/blood/releases/download/v0.0.19/blood-0.0.19-" +
+      "https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-" +
         target +
         ".tar.gz",
     );
@@ -22,6 +22,11 @@ test("all supported hosts select a specific Blood release with a fixed size and 
     hashes.add(pin.sha256);
   }
   assert.equal(hashes.size, 3);
+  assert.equal(
+    release("darwin", "arm64", "0.0.19").sha256,
+    "7cbb55dae59d7224e2d1fb1c6a204a4d360105c258f7a8a0e463637ced922128",
+  );
+  assert.throws(() => release("darwin", "arm64", "0.0.27"), /no pinned Blood/);
   assert.throws(() => release("darwin", "x64"), /no pinned Blood/);
   assert.throws(() => release("win32", "x64"), /supported host/);
 });
@@ -42,7 +47,13 @@ test("compiler admission accepts the supported release banners only", () => {
     supportsCompiler("blood 0.0.26 (#26b18274, store vintage #33f2e756)"),
     true,
   );
+  assert.equal(
+    supportsCompiler("blood 0.0.28 (#43475fb3, store vintage #b6a0044a)"),
+    true,
+  );
   for (const banner of [
+    "blood 0.0.28-rc.1",
+    "blood 0.0.280",
     "blood 0.0.25-rc.1",
     "blood 0.0.250",
     "blood 0.0.26-rc.1",

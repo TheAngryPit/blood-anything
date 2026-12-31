@@ -4,11 +4,11 @@
 
 Blood Anything は、対応する **Python、JavaScript、TypeScript、Ruby、Go、Rust** の関数を編集可能な `.blood` ファイルに変換します。移植したコードをコンパイルし、同じ入力で両方の実装を実行します。結果が異なれば、呼び出し側を変更する前に入力と双方の結果を確認できます。
 
-[Blood](https://github.com/anomalyco/blood/tree/v0.0.19) は、Rust に似た構文を持つプレアルファ段階のシステムプログラミング言語です。コンパイル時に所有権を検査し、ガベージコレクタを使わないネイティブバイナリを生成します。
+[Blood](https://github.com/anomalyco/blood/tree/v0.0.28) は、Rust に似た構文を持つプレアルファ段階のシステムプログラミング言語です。コンパイル時に所有権を検査し、ガベージコレクタを使わないネイティブバイナリを生成します。
 
 ![Blood の赤いマスコットが、光るパッチベイに大きなケーブルを差し込んでいます。](../assets/signal-check.jpg)
 
-[![Node.js 24+](../assets/node.svg)](../../package.json) [![Blood 0.0.19](../assets/blood.svg)](https://github.com/anomalyco/blood/releases/tag/v0.0.19) [![vincentkoc を支援する](../assets/sponsor.svg)](https://github.com/sponsors/vincentkoc)
+[![Node.js 24+](../assets/node.svg)](../../package.json) [![Blood 0.0.28](../assets/blood.svg)](https://github.com/anomalyco/blood/releases/tag/v0.0.28) [![vincentkoc を支援する](../assets/sponsor.svg)](https://github.com/sponsors/vincentkoc)
 
 [English](../../README.md) · [简体中文](README.zh-CN.md) · **日本語** · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Русский](README.ru.md)
 
@@ -49,7 +49,7 @@ pub fn port(a0: i64, a1: bool) -> i64 {
 }
 ```
 
-[Blood 0.0.19 と Clang 16+](../install.md#install-a-compiler-for-the-node-cli) を用意し、新しいディレクトリでインストール済みのデモを実行します。
+[Blood 0.0.28 と Clang 16+](../install.md#install-a-compiler-for-the-node-cli) を用意し、新しいディレクトリでインストール済みのデモを実行します。
 
 ```sh
 blood-anything convert examples/pricing.mjs shipping .ports/fees --cases examples/cases.json

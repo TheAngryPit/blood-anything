@@ -4,11 +4,11 @@
 
 Blood Anything übersetzt unterstützte Funktionen aus **Python, JavaScript, TypeScript, Ruby, Go und Rust** in bearbeitbare `.blood`-Dateien. Es kompiliert die Portierung und führt beide Versionen mit denselben Eingaben aus. Bei Abweichungen siehst du die Eingabe und beide Ergebnisse, bevor du einen Aufrufer änderst.
 
-[Blood](https://github.com/anomalyco/blood/tree/v0.0.19) ist eine Systemprogrammiersprache im Pre-Alpha-Stadium mit Rust-ähnlicher Syntax. Sie prüft Besitzverhältnisse zur Compilezeit und erzeugt native Programme ohne Garbage Collector.
+[Blood](https://github.com/anomalyco/blood/tree/v0.0.28) ist eine Systemprogrammiersprache im Pre-Alpha-Stadium mit Rust-ähnlicher Syntax. Sie prüft Besitzverhältnisse zur Compilezeit und erzeugt native Programme ohne Garbage Collector.
 
 ![Das rote Maskottchen von Blood steckt einen riesigen Stecker in ein leuchtendes Steckfeld.](../assets/signal-check.jpg)
 
-[![Node.js ab Version 24](../assets/node.svg)](../../package.json) [![Blood 0.0.19](../assets/blood.svg)](https://github.com/anomalyco/blood/releases/tag/v0.0.19) [![vincentkoc unterstützen](../assets/sponsor.svg)](https://github.com/sponsors/vincentkoc)
+[![Node.js ab Version 24](../assets/node.svg)](../../package.json) [![Blood 0.0.28](../assets/blood.svg)](https://github.com/anomalyco/blood/releases/tag/v0.0.28) [![vincentkoc unterstützen](../assets/sponsor.svg)](https://github.com/sponsors/vincentkoc)
 
 [English](../../README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · **Deutsch** · [Русский](README.ru.md)
 
@@ -49,7 +49,7 @@ pub fn port(a0: i64, a1: bool) -> i64 {
 }
 ```
 
-Führe die installierte Demo mit [Blood 0.0.19 und Clang 16+](../install.md#install-a-compiler-for-the-node-cli) in einem neuen Verzeichnis aus.
+Führe die installierte Demo mit [Blood 0.0.28 und Clang 16+](../install.md#install-a-compiler-for-the-node-cli) in einem neuen Verzeichnis aus.
 
 ```sh
 blood-anything convert examples/pricing.mjs shipping .ports/fees --cases examples/cases.json

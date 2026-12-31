@@ -48,6 +48,12 @@ export function verifier() {
       inputs[dir + "/" + file] = digest(readFileSync(join(root, dir, file)));
     }
   }
+  for (const pin of ["verify", "verify-0.0.28"]) {
+    for (const file of ["package.blood", "package.lock"]) {
+      const name = "cli/toolchain/" + pin + "/" + file;
+      inputs[name] = digest(readFileSync(join(root, name)));
+    }
+  }
   Object.assign(inputs, client);
   for (const file of parsers) {
     const path = require.resolve("@vscode/tree-sitter-wasm/wasm/" + file);
