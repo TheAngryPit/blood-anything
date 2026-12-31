@@ -82,6 +82,13 @@ function sourceSpelling(value) {
     .replace(/\s+/g, " ");
 }
 
+function scalarSignature(fn, types, result) {
+  if (fn.language !== "c") return { types, result };
+  // An i64 wire value does not tell Clang whether to call an int or int64_t function.
+  const c = { parameters: fn.params.map((p) => p.type), output: fn.result };
+  return { types, result, c };
+}
+
 export function signature(fn, explicit) {
   const rust = fn.language === "rust" ? rustSignature(fn) : null;
   if (explicit !== undefined) {
@@ -123,14 +130,15 @@ export function signature(fn, explicit) {
           "signature differs from source result",
         );
     }
-    return rust ?? { types, result };
+    return rust ?? scalarSignature(fn, types, result);
   }
   if (rust) return rust;
   if (!fn.result || fn.params.some((p) => !p.type)) return null;
-  return {
-    types: fn.params.map((p) => typeName(p.type)),
-    result: typeName(fn.result),
-  };
+  return scalarSignature(
+    fn,
+    fn.params.map((p) => typeName(p.type)),
+    typeName(fn.result),
+  );
 }
 
 export function header({ types, result }, symbol = "port") {

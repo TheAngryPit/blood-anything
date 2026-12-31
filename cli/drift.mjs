@@ -75,6 +75,11 @@ async function compareRevision(dir, flags) {
     isDeepStrictEqual(meta.rust, info.shape.rust),
     "Rust declaration differs from the recording",
   );
+  if (meta.c)
+    ensure(
+      isDeepStrictEqual(meta.c, info.shape.c),
+      "C declaration differs from the recording",
+    );
   const before = await sourceSnapshot(source);
   ensure(
     info.sha256 === before.files[basename(source)],

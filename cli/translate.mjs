@@ -176,6 +176,8 @@ class Emitter {
     }
     if (left.type === "i64") {
       if (["+", "-", "*"].includes(op)) return int(join(op));
+      if (this.lang === "c" && ["&", "|", "^"].includes(op))
+        return int(join(op));
       if (["%", "/", "//"].includes(op)) {
         if (this.lang === "ruby" || (this.lang === "python" && op !== "/"))
           return this.helper(op === "%" ? "floor_mod" : "floor_div", [

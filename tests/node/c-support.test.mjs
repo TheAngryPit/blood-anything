@@ -4,7 +4,9 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { project } from "./fixture.mjs";
 import { convert } from "../../cli/convert.mjs";
+import { drift } from "../../cli/drift.mjs";
 import { inspectFile } from "../../cli/plan.mjs";
+import { recording } from "../../cli/workspace.mjs";
 
 test("C shipping kernel translates, compiles with Clang, and passes Blood differential check", async (t) => {
   const { src, dir, base } = project(
@@ -34,6 +36,74 @@ int64_t shipping(int64_t subtotal, bool member) {
     count: 10,
   });
   assert.equal(result.status, "PASS", JSON.stringify(result));
+});
+
+test("explicit i64 contracts preserve signed C declarations across replay", async (t) => {
+  const code = `#include <stdint.h>
+int echo(int32_t x) { return x; }
+`;
+  const { src, dir, base } = project(t, code, "echo.c");
+  const cases = join(base, "cases.json");
+  writeFileSync(cases, JSON.stringify([[-2147483648], [-1], [0], [1]]));
+  const result = await convert([src, "echo", dir], {
+    types: "i64->i64",
+    cases,
+    seed: 42,
+    count: 4,
+  });
+  assert.equal(result.status, "PASS", JSON.stringify(result));
+  const { meta } = recording(dir);
+  assert.deepEqual(meta.expected, [-2147483648, -1, 0, 1]);
+  assert.deepEqual(meta.c, { parameters: ["int32_t"], output: "int" });
+  assert.equal((await drift([dir])).status, "PASS");
+  const revision = join(base, "revision.c");
+  writeFileSync(revision, code.replace("int echo", "int64_t echo"));
+  await assert.rejects(drift([dir], { source: revision }), /C declaration/);
+});
+
+test("C signed integer masks preserve grouping and negative inputs", async (t) => {
+  const { src, dir, base } = project(
+    t,
+    `#include <stdint.h>
+int32_t update(int32_t pins, int32_t mask) {
+  return ((pins & mask) | 2) ^ 4;
+}
+`,
+    "pins.c",
+  );
+  const plan = await inspectFile(src, "update");
+  assert.equal(plan.decision, "automatic", plan.reason);
+  const cases = join(base, "cases.json");
+  writeFileSync(
+    cases,
+    JSON.stringify([
+      [0, 0],
+      [4, 4],
+      [-1, 255],
+      [-1, -1],
+      [-2147483648, -1],
+      [2147483647, 7],
+    ]),
+  );
+  const result = await convert([src, "update", dir], {
+    cases,
+    seed: 42,
+    count: 8,
+  });
+  assert.equal(result.status, "PASS", JSON.stringify(result));
+});
+
+test("C shifts and bitwise operations on booleans stay manual", async (t) => {
+  const { src } = project(
+    t,
+    `#include <stdbool.h>
+int shift(int x) { return x >> 1; }
+int parity(bool a, bool b) { return a ^ b; }
+`,
+    "manual.c",
+  );
+  for (const name of ["shift", "parity"])
+    assert.equal((await inspectFile(src, name)).decision, "manual");
 });
 
 test("C loop with mutable accumulator matches Blood natively", async (t) => {
