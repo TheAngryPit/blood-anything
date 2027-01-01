@@ -28,6 +28,18 @@ blood-anything --version
 
 For project-local bindings, run the same install command without `-g` in your project.
 
+## Check or update an npm installation
+
+`blood-anything update --check` queries the official npm registry and reports its latest published version. This uses the network, may write npm cache files, and does not identify which installer owns the running CLI.
+
+For a global installation that you chose to manage from the official npm registry, specify its absolute prefix. The command refuses a development link or a running CLI outside that prefix, disables lifecycle scripts, and verifies the installed version and command. It does not update Homebrew, a project-local install or an npx cache. It supports stable versions on macOS and Linux. As with npm, an interrupted or failed install may require repair.
+
+```sh
+blood-anything update --manager npm --prefix /absolute/npm/prefix
+```
+
+For Homebrew, use `brew upgrade vincentkoc/blood-anything/blood-anything`. For a project-local installation, use its project package manager and lockfile. For a Git or downloaded archive installation, select and verify the intended release and reinstall using the original method.
+
 ## Install in a project
 
 For a project-local CLI or the Node bindings, install locally instead. Commit the lockfile. Import the bindings from `@vincentkoc/blood-anything`.
