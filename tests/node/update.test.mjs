@@ -807,3 +807,158 @@ syncBuiltinESMExports();
     0,
   );
 });
+function independentInstallation(t, { download = false } = {}) {
+  const item = installation(t);
+  const { base, prefix, dir, env, call } = item;
+  const recovery = join(base, "recovery volume");
+  mkdirSync(recovery, { mode: 0o700 });
+  const candidate = join(base, "candidate");
+  cpSync(dir, candidate, { recursive: true });
+  env.TEST_PACKAGE = candidate;
+  const launcher = join(candidate, "cli/update-launcher.mjs");
+  writeFileSync(launcher, readFileSync(launcher, "utf8") + "\n");
+  const legacy = join(base, "legacy");
+  writeFileSync(
+    join(dir, "bin/blood-anything.mjs"),
+    `#!/usr/bin/env node
+import { main } from "../cli/main.mjs";
+process.exitCode = await main(process.argv.slice(2));
+`,
+  );
+  cpSync(dir, legacy, { recursive: true });
+  const result = call(
+    "update",
+    "--manager",
+    "npm",
+    "--prefix",
+    prefix,
+    "--recovery-dir",
+    recovery,
+    ...(download ? ["--allow-recovery-download"] : []),
+  );
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const { receipt } = JSON.parse(result.stdout);
+  const launch = (...args) =>
+    spawnSync(join(recovery, "bin/blood-anything"), [...args, "--json"], {
+      cwd: base,
+      env,
+      encoding: "utf8",
+      timeout: 20000,
+    });
+  function rollback() {
+    renameSync(dir, join(base, "lost"));
+    renameSync(legacy, dir);
+    env.HOME = join(base, "empty-home");
+    mkdirSync(env.HOME);
+    nextBoot(base, env);
+    assert.equal(JSON.parse(call("--version").stdout).version, "0.2.0");
+  }
+  function loseCopy() {
+    const copies = readdirSync(recovery, { recursive: true }).filter((p) =>
+      p.endsWith("/snapshot"),
+    );
+    assert.equal(copies.length, 1);
+    renameSync(join(recovery, copies[0]), join(base, "lost-copy"));
+  }
+  return { ...item, launch, receipt, rollback, loseCopy, recovery };
+}
+
+for (const download of [false, true]) {
+  test(
+    "independent launcher recovers a hookless CLI " +
+      (download ? "with only the pinned npm package" : "offline"),
+    (t) => {
+      const { launch, receipt, rollback, loseCopy, calls, base, env } =
+        independentInstallation(t, { download });
+      const before = calls().length;
+      rollback();
+      if (download) loseCopy();
+      const first = launch("--version");
+      assert.equal(first.status, 0, first.stderr);
+      assert.deepEqual(
+        JSON.parse(first.stdout),
+        { status: "OK", version: "0.3.0" },
+        first.stderr,
+      );
+      assert.equal(JSON.parse(launch("--version").stdout).version, "0.3.0");
+      const requests = calls().slice(before);
+      assert.deepEqual(
+        requests.map((a) => a[0]),
+        download ? ["install"] : [],
+      );
+      if (download) {
+        assert.ok(requests[0].includes("@vincentkoc/blood-anything@0.3.0"));
+        assert.ok(requests[0].includes("--ignore-scripts"));
+      }
+      assert.equal(launch("update", "--confirm", receipt).status, 2);
+      nextBoot(base, env, 3);
+      assert.equal(JSON.parse(launch("--version").stdout).version, "0.3.0");
+      const check = JSON.parse(launch("update", "--check").stdout);
+      assert.equal(check.receipt, receipt);
+      assert.equal(check.durability, "confirmed");
+    },
+  );
+}
+
+test("missing recovery bytes never authorize a download by default", (t) => {
+  const { rollback, loseCopy, launch, calls } = independentInstallation(t);
+  const before = calls();
+  rollback();
+  loseCopy();
+  const run = launch("--version");
+  assert.equal(JSON.parse(run.stdout).version, "0.2.0");
+  assert.deepEqual(calls(), before);
+});
+
+test("a different npm payload is refused once per boot and remains retryable", (t) => {
+  const { rollback, loseCopy, launch, calls, base, env } =
+    independentInstallation(t, { download: true });
+  rollback();
+  loseCopy();
+  const before = calls().length;
+  const file = join(env.TEST_PACKAGE, "extra");
+  writeFileSync(file, "changed");
+  const first = launch("--version");
+  assert.equal(JSON.parse(first.stdout).version, "0.2.0");
+  unlinkSync(file);
+  assert.equal(JSON.parse(launch("--version").stdout).version, "0.2.0");
+  assert.equal(calls().length, before + 1);
+  nextBoot(base, env, 3);
+  assert.equal(JSON.parse(launch("--version").stdout).version, "0.3.0");
+  assert.equal(calls().length, before + 2);
+});
+
+test("cancelling through the independent launcher preserves a deliberate rollback", (t) => {
+  const { rollback, launch, receipt, calls } = independentInstallation(t, {
+    download: true,
+  });
+  const cancel = launch("update", "--cancel-recovery", receipt);
+  assert.equal(cancel.status, 0, cancel.stdout + cancel.stderr);
+  const before = calls();
+  rollback();
+  assert.equal(JSON.parse(launch("--version").stdout).version, "0.2.0");
+  assert.deepEqual(calls(), before);
+});
+
+test("an independent launcher never replaces an existing unrelated command", (t) => {
+  const { base, prefix, call } = installation(t);
+  const recovery = join(base, "existing");
+  mkdirSync(recovery, { mode: 0o700 });
+  mkdirSync(join(recovery, "bin"));
+  const existing = join(recovery, "bin/blood-anything");
+  writeFileSync(existing, "keep");
+  assert.equal(
+    call(
+      "update",
+      "--manager",
+      "npm",
+      "--prefix",
+      prefix,
+      "--recovery-dir",
+      recovery,
+    ).status,
+    2,
+  );
+  assert.equal(readFileSync(existing, "utf8"), "keep");
+  assert.equal(JSON.parse(call("--version").stdout).version, "0.2.0");
+});
