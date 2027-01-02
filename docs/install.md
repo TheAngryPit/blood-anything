@@ -48,6 +48,8 @@ Run the usual `blood-anything` command from the same prefix with the account tha
 - **During the switch**, the public command temporarily points to a recovery launcher. If the updater stops before confirming the new version, the next invocation restores the previous package and runs your command. This also works if the package directory was missing when the updater stopped.
 - **After verification and restoration of the command link**, the new version stays active. The next explicit update clears any remaining transaction state.
 
+The updater flushes package files, recovery metadata and directory changes to disk before reporting success. On Linux and macOS it uses a boot identifier when available to distinguish a reused process ID after a restart. Recovery assumes a local filesystem that preserves atomic renames across a crash, including moves between directories, and storage that honors flushes. It cannot repair lost or corrupt media.
+
 If the updater is still running, wait for it to finish. A live owner, an unknown lock or an unexpected package or command path can prevent automatic recovery. Keep the lock directory and its `previous` backup intact in that case. Avoid running another installer against the same prefix.
 
 For Homebrew, use `brew upgrade vincentkoc/blood-anything/blood-anything`. For a project-local installation, use its project package manager and lockfile. For a Git or downloaded archive installation, select and verify the intended release and reinstall using the original method.

@@ -2,10 +2,14 @@
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  closeSync,
   copyFileSync,
+  fsyncSync,
   linkSync,
   lstatSync,
   mkdtempSync,
+  openSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   realpathSync,
@@ -38,6 +42,66 @@ const live = (pid) => {
   }
 };
 
+export function syncPath(path) {
+  const fd = openSync(path, "r");
+  try {
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+export function syncTree(path) {
+  const entry = lstatSync(path);
+  if (entry.isSymbolicLink()) return;
+  if (entry.isDirectory()) {
+    for (const name of readdirSync(path)) syncTree(join(path, name));
+  } else {
+    insist(entry.isFile(), "unsupported file in installation: " + path);
+  }
+  syncPath(path);
+}
+export function durableRename(source, destination) {
+  renameSync(source, destination);
+  const from = dirname(source),
+    to = dirname(destination);
+  syncPath(to);
+  if (to !== from) syncPath(from);
+}
+export function syncAncestors(path, stop) {
+  for (let dir = dirname(path); ; dir = dirname(dir)) {
+    syncPath(dir);
+    if (dir === stop) return;
+    insist(dir !== dirname(dir), "staging path is outside the lock");
+  }
+}
+const bootPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+function validBoot(value) {
+  return (
+    value == null || (typeof value === "string" && bootPattern.test(value))
+  );
+}
+function bootId() {
+  try {
+    const value =
+      process.platform === "linux"
+        ? readFileSync("/proc/sys/kernel/random/boot_id", "utf8")
+        : process.platform === "darwin"
+          ? spawnSync("/usr/sbin/sysctl", ["-n", "kern.bootsessionuuid"], {
+              encoding: "utf8",
+              timeout: 5000,
+            }).stdout
+          : null;
+    const result = value?.trim().toLowerCase();
+    return bootPattern.test(result) ? result : null;
+  } catch {
+    return null;
+  }
+}
+function aliveInBoot(pid, oldBoot, currentBoot) {
+  if (oldBoot && currentBoot && oldBoot !== currentBoot) return false;
+  return live(pid);
+}
 function paths(prefix) {
   const modules = join(prefix, "lib/node_modules");
   return {
@@ -58,6 +122,7 @@ function readState(lock) {
     state.format === 1 &&
       Number.isSafeInteger(state.pid) &&
       state.pid > 0 &&
+      validBoot(state.boot) &&
       typeof state.prefix === "string" &&
       paths(state.prefix).lock === lock &&
       typeof state.link === "string" &&
@@ -71,7 +136,8 @@ function readState(lock) {
 function writeState(lock, state) {
   const temp = join(lock, "owner.next");
   writeFileSync(temp, JSON.stringify(state), { mode: 0o600 });
-  renameSync(temp, join(lock, "owner.json"));
+  syncPath(temp);
+  durableRename(temp, join(lock, "owner.json"));
 }
 function replaceBin(bin, target, expected) {
   const current = stat(bin);
@@ -88,7 +154,8 @@ function replaceBin(bin, target, expected) {
   );
   try {
     symlinkSync(target, temp);
-    renameSync(temp, bin);
+    syncPath(dirname(bin));
+    durableRename(temp, bin);
   } finally {
     rmSync(temp, { force: true });
   }
@@ -96,8 +163,10 @@ function replaceBin(bin, target, expected) {
 function retire(lock, modules) {
   const temp = mkdtempSync(join(modules, ".blood-anything-retired-"));
   try {
-    renameSync(lock, join(temp, "owned"));
+    syncPath(modules);
+    durableRename(lock, join(temp, "owned"));
     rmSync(temp, { recursive: true, force: true });
+    syncPath(modules);
   } catch (error) {
     throw new Error("could not retire update state at " + temp, {
       cause: error,
@@ -114,6 +183,7 @@ export function acquireUpdate(prefix, original, link) {
     const state = {
       format: 1,
       pid: process.pid,
+      boot: bootId(),
       prefix,
       original: id(original),
       link,
@@ -125,9 +195,12 @@ export function acquireUpdate(prefix, original, link) {
     });
     copyFileSync(fileURLToPath(import.meta.url), join(temp, "recovery.mjs"));
     chmodSync(join(temp, "recovery.mjs"), 0o700);
+    syncPath(join(temp, "owner.json"));
+    syncPath(join(temp, "recovery.mjs"));
+    syncPath(temp);
     // This directory is nonempty, so another conforming publisher cannot replace it.
     insist(!stat(lock), "another update or recovery is pending at " + lock);
-    renameSync(temp, lock);
+    durableRename(temp, lock);
     return lock;
   } finally {
     rmSync(temp, { recursive: true, force: true });
@@ -148,12 +221,13 @@ export function restoreBin(lock) {
 }
 function claimLock(lock, mode) {
   let state = readState(lock);
+  const currentBoot = bootId();
   const allowed = () =>
     mode === "worker"
-      ? live(state.pid)
+      ? aliveInBoot(state.pid, state.boot, currentBoot)
       : mode === "own"
         ? state.pid === process.pid
-        : !live(state.pid);
+        : !aliveInBoot(state.pid, state.boot, currentBoot);
   insist(allowed(), "another update or recovery is pending at " + lock);
   const originalLock = state.lock;
   const originalOwner = state.pid;
@@ -164,28 +238,43 @@ function claimLock(lock, mode) {
       "-" +
       Math.random().toString(36).slice(2),
   );
-  writeFileSync(candidate, String(process.pid), { flag: "wx", mode: 0o600 });
+  writeFileSync(
+    candidate,
+    JSON.stringify({ pid: process.pid, boot: currentBoot }),
+    { flag: "wx", mode: 0o600 },
+  );
+  syncPath(candidate);
   let claim;
   try {
     for (let index = 0; ; index++) {
       claim = join(lock, "recovery-claim-" + index);
       try {
         linkSync(candidate, claim);
+        syncPath(lock);
         break;
       } catch (error) {
         if (error.code !== "EEXIST") throw error;
         const existing = stat(claim);
         insist(existing?.isFile(), "unknown recovery claim");
-        const pidText = readFileSync(claim, "utf8");
-        insist(/^[1-9][0-9]*$/.test(pidText), "unknown recovery claim");
+        const contents = readFileSync(claim, "utf8");
+        const owner = /^[1-9][0-9]*$/.test(contents)
+          ? { pid: Number(contents), boot: null }
+          : JSON.parse(contents);
         insist(
-          !live(Number(pidText)),
+          Number.isSafeInteger(owner.pid) &&
+            owner.pid > 0 &&
+            validBoot(owner.boot),
+          "unknown recovery claim",
+        );
+        insist(
+          !aliveInBoot(owner.pid, owner.boot, currentBoot),
           "another recovery is pending at " + claim,
         );
       }
     }
   } finally {
     rmSync(candidate, { force: true });
+    syncPath(lock);
   }
   state = readState(lock);
   insist(
@@ -224,9 +313,9 @@ export function recoverUpdate(lock, own = false) {
         same(current, state.staged) && !stat(rejected),
         "installation changed during recovery",
       );
-      renameSync(p.packageDir, rejected);
+      durableRename(p.packageDir, rejected);
     }
-    renameSync(backup, p.packageDir);
+    durableRename(backup, p.packageDir);
     current = stat(p.packageDir);
   }
   insist(

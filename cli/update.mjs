@@ -1,17 +1,14 @@
-import {
-  lstatSync,
-  mkdtempSync,
-  readlinkSync,
-  renameSync,
-  realpathSync,
-} from "node:fs";
+import { lstatSync, mkdtempSync, readlinkSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import {
   acquireUpdate,
   armUpdate,
+  durableRename,
   recoverPending,
   recoverUpdate,
   restoreBin,
+  syncAncestors,
+  syncTree,
   retireUpdate,
 } from "./update-recovery.mjs";
 import { ensure, readJson, root, run, version } from "./system.mjs";
@@ -197,10 +194,18 @@ export function update(_, flags = {}) {
         currentStat.ino === originalStat.ino,
       "installation changed during update",
     );
+    syncTree(stagedDir);
+    syncAncestors(stagedDir, staging);
+    syncTree(packageDir);
+    const afterSync = lstatSync(packageDir);
+    ensure(
+      afterSync.dev === originalStat.dev && afterSync.ino === originalStat.ino,
+      "installation changed during update",
+    );
     const stagedStat = lstatSync(stagedDir);
     armUpdate(staging, stagedStat);
-    renameSync(packageDir, backup);
-    renameSync(stagedDir, packageDir);
+    durableRename(packageDir, backup);
+    durableRename(stagedDir, packageDir);
     verify(expectedBin);
     ensure(
       realpathSync(linkTarget) === expectedBin,
@@ -209,6 +214,7 @@ export function update(_, flags = {}) {
     restoreBin(staging);
     retireUpdate(staging, prefix);
   } catch (error) {
+    if (!lstatSync(staging, { throwIfNoEntry: false })) throw error;
     try {
       recoverUpdate(staging, true);
     } catch (restoreError) {
