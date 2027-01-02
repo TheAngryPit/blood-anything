@@ -321,7 +321,14 @@ test("refuses an update while another update or recovery holds the lock", (t) =>
   );
 });
 
-for (const phase of ["staging", "backup", "promotion", "rollback", "commit"]) {
+for (const phase of [
+  "staging",
+  "backup",
+  "promotion",
+  "rollback",
+  "commit",
+  "reboot",
+]) {
   test(`recovers through the public command after SIGKILL during ${phase}`, (t) => {
     const { prefix, base, env, dir } = installation(t);
     const bin = join(prefix, "bin/blood-anything");
@@ -363,8 +370,43 @@ syncBuiltinESMExports();
         cwd: base,
         encoding: "utf8",
       });
-    const killed = interrupt(phase === "rollback" ? "promotion" : phase);
+    const killed = interrupt(
+      phase === "rollback"
+        ? "promotion"
+        : phase === "reboot"
+          ? "backup"
+          : phase,
+    );
     assert.equal(killed.signal, "SIGKILL", killed.stdout + killed.stderr);
+    if (phase === "reboot") {
+      const lock = join(prefix, "lib/node_modules/.blood-anything-update.lock");
+      const file = join(lock, "owner.json");
+      const owner = JSON.parse(readFileSync(file, "utf8"));
+      const bootHook = join(base, "boot.mjs");
+      writeFileSync(
+        bootHook,
+        `
+import fs from "node:fs";
+import child from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
+const boot = "00000000-0000-4000-8000-000000000002";
+const read = fs.readFileSync, spawn = child.spawnSync;
+fs.readFileSync = (file, ...args) =>
+  file === "/proc/sys/kernel/random/boot_id" ? boot : read(file, ...args);
+child.spawnSync = (cmd, args, opts) =>
+  cmd === "/usr/sbin/sysctl" && args[1] === "kern.bootsessionuuid"
+    ? { status: 0, stdout: boot } : spawn(cmd, args, opts);
+syncBuiltinESMExports();
+`,
+      );
+      env.NODE_OPTIONS = '--import="' + bootHook + '"';
+      const stale = {
+        pid: process.pid,
+        boot: "00000000-0000-4000-8000-000000000001",
+      };
+      writeFileSync(file, JSON.stringify({ ...owner, ...stale }));
+      writeFileSync(join(lock, "recovery-claim-0"), JSON.stringify(stale));
+    }
     if (phase === "rollback") {
       const again = interrupt("backup");
       assert.equal(again.signal, "SIGKILL", again.stdout + again.stderr);
@@ -440,5 +482,54 @@ test("refuses a command that depends on a package alias before switching", (t) =
   assert.equal(
     calls().some(([op]) => op === "install"),
     false,
+  );
+});
+
+test("a failed flush of the promoted package cannot report success", (t) => {
+  const { base, dir, prefix, env, call } = installation(t);
+  const hook = join(base, "fail-flush.mjs");
+  writeFileSync(
+    hook,
+    `
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const rename = fs.renameSync;
+const flush = fs.fsyncSync;
+let promoted = false;
+fs.renameSync = (from, to) => {
+  rename(from, to);
+  if (to === process.env.DEST && !from.endsWith("/previous")) promoted = true;
+};
+fs.fsyncSync = (fd) => {
+  if (promoted) {
+    promoted = false;
+    throw new Error("simulated disk flush failure");
+  }
+  flush(fd);
+};
+syncBuiltinESMExports();
+`,
+  );
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--import",
+      hook,
+      join(prefix, "bin/blood-anything"),
+      "update",
+      "--manager",
+      "npm",
+      "--prefix",
+      prefix,
+      "--json",
+    ],
+    { env: { ...env, DEST: realpathSync(dir) }, cwd: base, encoding: "utf8" },
+  );
+  assert.equal(result.status, 2, result.stdout + result.stderr);
+  assert.match(JSON.parse(result.stdout).error, /simulated disk flush failure/);
+  assert.equal(JSON.parse(call("update", "--check").stdout).installed, "0.2.0");
+  assert.equal(
+    call("update", "--manager", "npm", "--prefix", prefix).status,
+    0,
   );
 });
