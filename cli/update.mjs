@@ -1,11 +1,19 @@
 import {
   lstatSync,
-  mkdirSync,
-  realpathSync,
+  mkdtempSync,
+  readlinkSync,
   renameSync,
-  rmSync,
+  realpathSync,
 } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
+import {
+  acquireUpdate,
+  armUpdate,
+  recoverPending,
+  recoverUpdate,
+  restoreBin,
+  retireUpdate,
+} from "./update-recovery.mjs";
 import { ensure, readJson, root, run, version } from "./system.mjs";
 
 const name = "@vincentkoc/blood-anything";
@@ -83,15 +91,25 @@ export function update(_, flags = {}) {
   );
   const bin = join(prefix, "bin", "blood-anything");
   const expectedBin = join(originalDir, "bin", "blood-anything.mjs");
+  ensure(lstatSync(bin).isSymbolicLink(), "command is not a symbolic link");
+  const originalLink = readlinkSync(bin);
   ensure(
     realpathSync(bin) === expectedBin,
     "command does not point to the selected installation",
+  );
+  const linkTarget = isAbsolute(originalLink)
+    ? originalLink
+    : dirname(bin) + "/" + originalLink;
+  ensure(
+    lstatSync(linkTarget).isFile(),
+    "command must be a direct link to the installed package",
   );
   const installed = readJson(join(packageDir, "package.json"));
   ensure(
     installed.name === name && installed.version === version,
     "the installation identity changed",
   );
+  recoverPending(prefix);
   ensure(
     /^\d+\.\d+\.\d+$/.test(version),
     "automatic update only supports stable versions",
@@ -114,38 +132,17 @@ export function update(_, flags = {}) {
       npm_latest: target,
       changed: false,
     };
-  const staging = join(modulesDir, ".blood-anything-update.lock");
-  try {
-    mkdirSync(staging, { mode: 0o700 });
-  } catch (error) {
-    if (error.code === "EEXIST")
-      throw new Error("another update or recovery is pending at " + staging, {
-        cause: error,
-      });
-    throw error;
-  }
-  const stagedDir = join(
-    staging,
-    "lib/node_modules/@vincentkoc/blood-anything",
-  );
+  const staging = acquireUpdate(prefix, originalStat, originalLink);
   const backup = join(staging, "previous");
-  let backedUp = false;
-  let promotedStat;
   try {
+    const npmPrefix = mkdtempSync(join(staging, "npm-"));
+    const stagedDir = join(
+      npmPrefix,
+      "lib/node_modules/@vincentkoc/blood-anything",
+    );
     run(
-      "npm",
-      [
-        "install",
-        "--global",
-        "--prefix",
-        staging,
-        registry,
-        scopeRegistry,
-        "--ignore-scripts",
-        "--no-audit",
-        "--no-fund",
-        name + "@" + target,
-      ],
+      process.execPath,
+      [join(staging, "recovery.mjs"), "install", npmPrefix, target],
       { cwd: staging, timeout: 300000 },
     );
     ensure(
@@ -201,43 +198,30 @@ export function update(_, flags = {}) {
       "installation changed during update",
     );
     const stagedStat = lstatSync(stagedDir);
+    armUpdate(staging, stagedStat);
     renameSync(packageDir, backup);
-    backedUp = true;
     renameSync(stagedDir, packageDir);
-    promotedStat = stagedStat;
+    verify(expectedBin);
     ensure(
-      realpathSync(bin) === expectedBin,
-      "updated command does not point to the installed package",
+      realpathSync(linkTarget) === expectedBin,
+      "saved command no longer points to the installed package",
     );
-    verify(bin);
-    backedUp = false;
+    restoreBin(staging);
+    retireUpdate(staging, prefix);
   } catch (error) {
-    if (backedUp) {
-      try {
-        const current = lstatSync(packageDir, { throwIfNoEntry: false });
-        if (current) {
-          ensure(
-            promotedStat &&
-              current.dev === promotedStat.dev &&
-              current.ino === promotedStat.ino,
-            "installation changed during rollback",
-          );
-          renameSync(packageDir, join(staging, "rejected"));
-        }
-        renameSync(backup, packageDir);
-        backedUp = false;
-      } catch (restoreError) {
-        throw new Error(
-          "update failed and automatic restoration failed; previous installation retained at " +
-            backup,
-          { cause: restoreError },
-        );
-      }
+    try {
+      recoverUpdate(staging, true);
+    } catch (restoreError) {
+      throw new Error(
+        error.message +
+          "; automatic restoration failed; recovery retained at " +
+          staging,
+        { cause: restoreError },
+      );
     }
     throw error;
-  } finally {
-    if (!backedUp) rmSync(staging, { recursive: true, force: true });
   }
+
   return { status: "OK", installed: target, previous: version, changed: true };
 }
 

@@ -38,14 +38,17 @@ For a global npm installation on macOS or Linux, specify the absolute prefix of 
 blood-anything update --manager npm --prefix /absolute/npm/prefix
 ```
 
-The updater refuses development links and commands outside the selected prefix. It installs the newer stable release in a temporary prefix with lifecycle scripts disabled and runs `update --check --json` there. If the release lacks the command or the check fails, the current installation stays in place. This includes the published 0.3.0 release, which predates `update`.
+The updater refuses indirect command links, development links and commands outside the selected prefix. It installs the newer stable release in a temporary prefix with lifecycle scripts disabled and runs `update --check --json` there. If the release lacks the command or the check fails, the current installation stays in place. This includes the published 0.3.0 release, which predates `update`.
 
-After switching packages, the updater checks the installed command again. If that check fails, it attempts to restore the previous package. Avoid running two installers against the same prefix at once.
+### Recover an interrupted update
 
-If an interrupted update leaves a lock, check your running processes for both `blood-anything update` and its npm install in the reported prefix. Leave the lock alone while either is active. Once both have stopped, inspect the lock directory printed in the error.
+Run the usual `blood-anything` command from the same prefix with the account that started the update. For a shared installation, ask that administrator to run it if you get a permission error. The recovery directory is private to the updater. Recovery runs on demand, without a background service.
 
-- If it contains `previous`, keep that backup. Check the installed CLI with `--version` and `update --check --json`. If it is missing or broken, move the failed package aside and restore `previous` to `lib/node_modules/@vincentkoc/blood-anything` under the selected prefix. Verify both commands again, then move the lock directory aside before retrying.
-- If there is no backup and the existing CLI still works, the interruption may have occurred during staging. Move the abandoned lock directory aside before retrying. If the CLI is broken and no backup exists, reinstall with the original package manager.
+- **During preparation**, the installed package remains available. If its npm worker is still running, let it finish. Retry the explicit npm update to reclaim the abandoned lock.
+- **During the switch**, the public command temporarily points to a recovery launcher. If the updater stops before confirming the new version, the next invocation restores the previous package and runs your command. This also works if the package directory was missing when the updater stopped.
+- **After verification and restoration of the command link**, the new version stays active. The next explicit update clears any remaining transaction state.
+
+If the updater is still running, wait for it to finish. A live owner, an unknown lock or an unexpected package or command path can prevent automatic recovery. Keep the lock directory and its `previous` backup intact in that case. Avoid running another installer against the same prefix.
 
 For Homebrew, use `brew upgrade vincentkoc/blood-anything/blood-anything`. For a project-local installation, use its project package manager and lockfile. For a Git or downloaded archive installation, select and verify the intended release and reinstall using the original method.
 
