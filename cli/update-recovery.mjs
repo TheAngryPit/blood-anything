@@ -81,7 +81,7 @@ function validOptionalUuid(value) {
     value == null || (typeof value === "string" && uuidPattern.test(value))
   );
 }
-function bootId() {
+export function bootId() {
   try {
     const value =
       process.platform === "linux"
