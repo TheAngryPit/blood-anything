@@ -32,11 +32,20 @@ For project-local bindings, run the same install command without `-g` in your pr
 
 `blood-anything update --check` queries the official npm registry and reports its latest published version. This uses the network, may write npm cache files, and does not identify which installer owns the running CLI.
 
-For a global installation that you chose to manage from the official npm registry, specify its absolute prefix. The command refuses a development link or a running CLI outside that prefix, disables lifecycle scripts, and verifies the installed version and command. It does not update Homebrew, a project-local install or an npx cache. It supports stable versions on macOS and Linux. As with npm, an interrupted or failed install may require repair.
+For a global npm installation on macOS or Linux, specify the absolute prefix of the running CLI.
 
 ```sh
 blood-anything update --manager npm --prefix /absolute/npm/prefix
 ```
+
+The updater refuses development links and commands outside the selected prefix. It installs the newer stable release in a temporary prefix with lifecycle scripts disabled and runs `update --check --json` there. If the release lacks the command or the check fails, the current installation stays in place. This includes the published 0.3.0 release, which predates `update`.
+
+After switching packages, the updater checks the installed command again. If that check fails, it attempts to restore the previous package. Avoid running two installers against the same prefix at once.
+
+If an interrupted update leaves a lock, check your running processes for both `blood-anything update` and its npm install in the reported prefix. Leave the lock alone while either is active. Once both have stopped, inspect the lock directory printed in the error.
+
+- If it contains `previous`, keep that backup. Check the installed CLI with `--version` and `update --check --json`. If it is missing or broken, move the failed package aside and restore `previous` to `lib/node_modules/@vincentkoc/blood-anything` under the selected prefix. Verify both commands again, then move the lock directory aside before retrying.
+- If there is no backup and the existing CLI still works, the interruption may have occurred during staging. Move the abandoned lock directory aside before retrying. If the CLI is broken and no backup exists, reinstall with the original package manager.
 
 For Homebrew, use `brew upgrade vincentkoc/blood-anything/blood-anything`. For a project-local installation, use its project package manager and lockfile. For a Git or downloaded archive installation, select and verify the intended release and reinstall using the original method.
 
