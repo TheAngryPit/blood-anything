@@ -1,5 +1,22 @@
 #!/usr/bin/env node
 
-import { main } from "../cli/main.mjs";
+import { automaticRecovery } from "../cli/update.mjs";
 
-process.exitCode = await main(process.argv.slice(2));
+const args = process.argv.slice(2);
+let restart = false;
+if (args[0] !== "update" && typeof process.execve === "function") {
+  try {
+    restart = automaticRecovery();
+  } catch (error) {
+    console.error("blood-anything automatic recovery: " + error.message);
+  }
+}
+if (restart) {
+  process.execve(
+    process.execPath,
+    [process.execPath, ...process.execArgv, process.argv[1], ...args],
+    process.env,
+  );
+}
+const { main } = await import("../cli/main.mjs");
+process.exitCode = await main(args);

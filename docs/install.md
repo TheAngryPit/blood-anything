@@ -40,19 +40,27 @@ blood-anything update --manager npm --prefix /absolute/npm/prefix
 
 The updater refuses indirect command links, development links and commands outside the selected prefix. It installs the newer stable release in a temporary prefix with lifecycle scripts disabled and runs `update --check --json` there. If the release lacks receipt confirmation or the check fails, the current installation stays in place. This includes the published 0.3.0 release, which predates `update`.
 
-### Verify an update after restart
+### What happens after a restart
 
-A successful install makes the new command available immediately. Exit code zero and `changed: true` mean the command passed its installation checks. Durability is still `pending`. Keep the returned receipt outside the installation, on independent storage if you need to detect a disk rollback. Save the original receipt before restarting. A receipt read from the same disk afterwards could belong to an older update.
+A successful update is ready to use immediately. Its first result says `durability: "pending"`. The updater saves the receipt and a verified copy of the package under `~/.local/state/blood-anything/update/`, separately for each npm prefix. Allow space for one extra copy until confirmation. If the state directory is unavailable or unsafe, the result can include `automatic_recovery: "unavailable"`. Save the receipt and use manual verification in that case.
 
-After the next system boot, run the command from the same prefix with the saved receipt.
+After restarting, run any ordinary command from that prefix as the same user. For example, run `blood-anything --version`. No login service or scheduled task is installed.
+
+- If the installed files match the saved receipt, the CLI confirms the update and removes the extra copy.
+- If the exact previous package has returned, the CLI restores the verified copy offline and runs your command with the restored version. It tries the repair at most once per boot. The restored package stays pending until another restart.
+- If the installation has changed independently, the CLI leaves it alone.
+
+Recovery uses no npm request. A later `update --check --json` shows the receipt status and queries npm as usual. The `update` commands skip automatic repair so you can inspect the installation or update it explicitly.
+
+Before deliberately restoring the previous package, run `blood-anything update --cancel-recovery RECEIPT` with the pending receipt. This removes its recovery copy and keeps the installed version. Otherwise the next launch could mistake the rollback for a lost update.
+
+For an independent offline check, save the original receipt separately before restarting. Replace `RECEIPT` with its 32 hexadecimal characters.
 
 ```sh
-blood-anything update --confirm <receipt> --json
+blood-anything update --confirm RECEIPT --json
 ```
 
-Replace `<receipt>` with the 32 hexadecimal characters from the update. Confirmation is offline. It verifies a different boot, the command link, the installation path and the package tree against the receipt. Only this invocation reports `durability: "confirmed"`. It writes no confirmation flag. A subsequent `--check` or no-op update can show the receipt again as pending verification. A fresh install with no receipt cannot confirm an earlier update.
-
-If confirmation fails, check the installed version and the prefix before retrying. Do not treat a missing command, a different receipt or an unavailable boot identifier as success. Confirmation shows that the installation matches the saved receipt on a later boot. It cannot guarantee that a later storage failure or snapshot restore will preserve it.
+Automatic repair requires a working command with this startup check and a surviving recovery copy. If the home directory and the installation roll back together, the older CLI predates recovery, or the command is missing, use the saved receipt to check the result where possible and reinstall explicitly. A matching receipt verifies the current package on a later boot. It cannot protect against future disk failures.
 
 ### Recover an interrupted update
 
