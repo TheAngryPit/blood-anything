@@ -1,10 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   renameSync,
   realpathSync,
   symlinkSync,
@@ -82,6 +84,7 @@ if (args[0] === 'root') {
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   if (prefix !== fs.realpathSync(process.env.TEST_PREFIX)) {
     fs.cpSync(process.env.TEST_PACKAGE, dest, { recursive: true, dereference: false });
+    fs.rmSync(dest + '/.blood-anything-update-receipt.json',{force:true});
   }
   const pkg = dest + '/package.json';
   const data = JSON.parse(fs.readFileSync(pkg));
@@ -113,6 +116,7 @@ if (args[0] === 'root') {
   );
   const env = {
     ...process.env,
+    HOME: base,
     PATH: fake + ":" + process.env.PATH,
     TEST_NPM_LOG: log,
     TEST_MODULES: modules,
@@ -139,7 +143,7 @@ if (args[0] === 'root') {
   return { prefix, dir, base, env, call, calls };
 }
 
-function nextBoot(base, env) {
+function nextBoot(base, env, sequence = 2) {
   const bootHook = join(base, "boot.mjs");
   writeFileSync(
     bootHook,
@@ -147,7 +151,7 @@ function nextBoot(base, env) {
 import fs from "node:fs";
 import child from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
-const boot = "00000000-0000-4000-8000-000000000002";
+const boot = "00000000-0000-4000-8000-00000000000${sequence}";
 const read = fs.readFileSync, spawn = child.spawnSync;
 fs.readFileSync = (file, ...args) =>
   file === "/proc/sys/kernel/random/boot_id" ? boot : read(file, ...args);
@@ -159,6 +163,191 @@ syncBuiltinESMExports();
   );
   env.NODE_OPTIONS = '--import="' + bootHook + '"';
 }
+
+for (const rollback of [false, true]) {
+  test(
+    "first launch after reboot " +
+      (rollback
+        ? "restores the exact update offline"
+        : "confirms the installed update offline"),
+    (t) => {
+      const { prefix, base, dir, env, call, calls } = installation(t);
+      const saved = join(base, "previous");
+      if (rollback) cpSync(dir, saved, { recursive: true });
+      const result = call("update", "--manager", "npm", "--prefix", prefix);
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      const { receipt } = JSON.parse(result.stdout);
+      const before = calls();
+      if (rollback) {
+        renameSync(dir, join(base, "dropped"));
+        renameSync(saved, dir);
+        env.TEST_LATEST = "0.9.0";
+      }
+      const launch = () => {
+        const first = call("--version");
+        assert.equal(first.status, 0, first.stderr);
+        assert.deepEqual(JSON.parse(first.stdout), {
+          status: "OK",
+          version: "0.3.0",
+        });
+      };
+      nextBoot(base, env);
+      launch();
+      launch();
+      assert.deepEqual(calls(), before);
+      if (rollback) {
+        assert.equal(call("update", "--confirm", receipt).status, 2);
+        env.HOME = join(base, "other-home");
+        mkdirSync(env.HOME);
+        assert.equal(call("update", "--confirm", receipt).status, 2);
+        writeFileSync(join(env.HOME, ".local"), "unavailable");
+        const check = call("update", "--check");
+        assert.equal(check.status, 0, check.stderr);
+        assert.equal(JSON.parse(check.stdout).durability, "pending");
+        assert.deepEqual(
+          calls()
+            .slice(before.length)
+            .map(([op]) => op),
+          ["view"],
+        );
+        env.HOME = base;
+        nextBoot(base, env, 3);
+        const afterCheck = calls();
+        launch();
+        assert.deepEqual(calls(), afterCheck);
+      }
+      const check = JSON.parse(call("update", "--check").stdout);
+      assert.equal(check.receipt, receipt);
+      assert.equal(check.durability, "confirmed");
+      assert.equal(call("update", "--confirm", receipt).status, 0);
+    },
+  );
+}
+
+test("a failed offline repair waits until another boot to try again", (t) => {
+  const { prefix, base, dir, env, call, calls } = installation(t);
+  const saved = join(base, "previous");
+  cpSync(dir, saved, { recursive: true });
+  const result = call("update", "--manager", "npm", "--prefix", prefix);
+  assert.equal(result.status, 0, result.stdout);
+  renameSync(dir, join(base, "dropped"));
+  renameSync(saved, dir);
+  const before = calls();
+  nextBoot(base, env);
+  const hook = join(base, "failure.mjs");
+  writeFileSync(
+    hook,
+    `
+ import fs from "node:fs";
+ import {syncBuiltinESMExports} from "node:module";
+ fs.cpSync=()=>{throw new Error("simulated storage failure")};
+ syncBuiltinESMExports();
+ `,
+  );
+  const boot = env.NODE_OPTIONS;
+  env.NODE_OPTIONS += ' --import="' + hook + '"';
+  const first = call("--version");
+  assert.match(first.stderr, /simulated storage failure/);
+  assert.equal(JSON.parse(first.stdout).version, "0.2.0");
+  env.NODE_OPTIONS = boot;
+  assert.equal(JSON.parse(call("--version").stdout).version, "0.2.0");
+  nextBoot(base, env, 3);
+  assert.equal(JSON.parse(call("--version").stdout).version, "0.3.0");
+  assert.deepEqual(calls(), before);
+});
+
+test("cancelling the pending receipt keeps a deliberate rollback", (t) => {
+  const { prefix, base, dir, env, call } = installation(t);
+  const saved = join(base, "previous");
+  cpSync(dir, saved, { recursive: true });
+  const location = join(base, "private-state");
+  mkdirSync(location, { mode: 0o700 });
+  symlinkSync(location, join(base, ".local"), "dir");
+  const result = call("update", "--manager", "npm", "--prefix", prefix);
+  assert.equal(result.status, 0, result.stdout);
+  const { receipt } = JSON.parse(result.stdout);
+  assert.equal(call("update", "--cancel-recovery", "0".repeat(32)).status, 2);
+  const cancel = call("update", "--cancel-recovery", receipt);
+  assert.equal(cancel.status, 0, cancel.stdout);
+  assert.equal(JSON.parse(cancel.stdout).cancelled, receipt);
+  renameSync(dir, join(base, "dropped"));
+  renameSync(saved, dir);
+  nextBoot(base, env);
+  assert.equal(JSON.parse(call("--version").stdout).version, "0.2.0");
+});
+
+for (const layout of ["missing", "group-writable"]) {
+  test(
+    layout + " state directory leaves explicit receipt verification usable",
+    (t) => {
+      const { prefix, base, call, env } = installation(t);
+      if (layout === "missing") env.HOME = join(base, "missing");
+      else {
+        mkdirSync(join(base, ".local"));
+        chmodSync(join(base, ".local"), 0o770);
+      }
+      const result = call("update", "--manager", "npm", "--prefix", prefix);
+      assert.equal(result.status, 0, result.stdout);
+      const report = JSON.parse(result.stdout);
+      assert.equal(report.automatic_recovery, "unavailable");
+      nextBoot(base, env);
+      assert.equal(call("update", "--confirm", report.receipt).status, 0);
+    },
+  );
+}
+
+test("a later boot never overwrites an unrelated version with a cached update", (t) => {
+  const { prefix, dir, base, call, calls, env } = installation(t);
+  const result = call("update", "--manager", "npm", "--prefix", prefix);
+  assert.equal(result.status, 0, result.stderr);
+  const file = join(dir, "package.json");
+  const manifest = JSON.parse(readFileSync(file));
+  manifest.version = "0.5.0";
+  writeFileSync(file, JSON.stringify(manifest));
+  const before = calls();
+  nextBoot(base, env);
+  assert.equal(JSON.parse(call("--version").stdout).version, "0.5.0");
+  assert.deepEqual(calls(), before);
+  assert.deepEqual(JSON.parse(readFileSync(file)), manifest);
+});
+
+test("a damaged recovery copy never replaces the working command", (t) => {
+  const { prefix, dir, base, call, calls, env } = installation(t);
+  const saved = join(base, "previous");
+  cpSync(dir, saved, { recursive: true });
+  const result = call("update", "--manager", "npm", "--prefix", prefix);
+  assert.equal(result.status, 0, result.stderr);
+  const home = join(base, ".local");
+  const snapshots = readdirSync(home, { recursive: true }).filter((p) =>
+    p.endsWith("bin/blood-anything.mjs"),
+  );
+  assert.equal(snapshots.length, 1);
+  writeFileSync(join(home, snapshots[0]), "damaged");
+  renameSync(dir, join(base, "dropped"));
+  renameSync(saved, dir);
+  const before = calls();
+  nextBoot(base, env);
+  const first = call("--version");
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(JSON.parse(first.stdout).version, "0.2.0");
+  assert.match(first.stderr, /snapshot|copy/i);
+  assert.deepEqual(calls(), before);
+});
+
+test("a second explicit update before reboot replaces the pending target", (t) => {
+  const { prefix, base, call, env } = installation(t);
+  const update = () => call("update", "--manager", "npm", "--prefix", prefix);
+  const first = update();
+  assert.equal(first.status, 0, first.stdout);
+  env.TEST_LATEST = "0.4.0";
+  const second = update();
+  assert.equal(second.status, 0, second.stdout);
+  nextBoot(base, env);
+  assert.equal(JSON.parse(call("--version").stdout).version, "0.4.0");
+  const check = JSON.parse(call("update", "--check").stdout);
+  assert.equal(check.receipt, JSON.parse(second.stdout).receipt);
+  assert.equal(check.durability, "confirmed");
+});
 
 test("an update receipt requires another boot and the exact installed files, offline", (t) => {
   const { prefix, base, dir, env, call, calls } = installation(t);
