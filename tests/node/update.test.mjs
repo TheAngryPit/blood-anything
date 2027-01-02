@@ -328,6 +328,7 @@ for (const phase of [
   "rollback",
   "commit",
   "reboot",
+  ...(process.platform === "darwin" ? ["legacy reboot"] : []),
 ]) {
   test(`recovers through the public command after SIGKILL during ${phase}`, (t) => {
     const { prefix, base, env, dir } = installation(t);
@@ -373,12 +374,12 @@ syncBuiltinESMExports();
     const killed = interrupt(
       phase === "rollback"
         ? "promotion"
-        : phase === "reboot"
+        : phase.endsWith("reboot")
           ? "backup"
           : phase,
     );
     assert.equal(killed.signal, "SIGKILL", killed.stdout + killed.stderr);
-    if (phase === "reboot") {
+    if (phase.endsWith("reboot")) {
       const lock = join(prefix, "lib/node_modules/.blood-anything-update.lock");
       const file = join(lock, "owner.json");
       const owner = JSON.parse(readFileSync(file, "utf8"));
@@ -404,6 +405,42 @@ syncBuiltinESMExports();
         pid: process.pid,
         boot: "00000000-0000-4000-8000-000000000001",
       };
+      if (phase === "legacy reboot") {
+        delete owner.volume;
+      } else if (process.platform === "darwin") {
+        const refuse = (metadata) => {
+          writeFileSync(file, JSON.stringify(metadata));
+          const result = spawnSync(bin, ["--version"], {
+            cwd: base,
+            env,
+            encoding: "utf8",
+          });
+          assert.equal(result.status, 2, result.stdout);
+          assert.match(result.stderr, /identity|volume/i);
+          assert.equal(
+            realpathSync(bin),
+            realpathSync(join(lock, "recovery.mjs")),
+          );
+        };
+        refuse({
+          ...owner,
+          ...stale,
+          volume: "00000000-0000-4000-8000-000000000003",
+        });
+        for (const entry of [owner.lock, owner.original, owner.staged])
+          entry.dev++;
+        refuse({ ...owner, ...stale, volume: undefined });
+        refuse({
+          ...owner,
+          ...stale,
+          boot: "00000000-0000-4000-8000-000000000002",
+        });
+        refuse({
+          ...owner,
+          ...stale,
+          lock: { ...owner.lock, ino: owner.lock.ino + 1 },
+        });
+      }
       writeFileSync(file, JSON.stringify({ ...owner, ...stale }));
       writeFileSync(join(lock, "recovery-claim-0"), JSON.stringify(stale));
     }
