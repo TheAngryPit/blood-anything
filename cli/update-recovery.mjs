@@ -74,11 +74,11 @@ export function syncAncestors(path, stop) {
     insist(dir !== dirname(dir), "staging path is outside the lock");
   }
 }
-const bootPattern =
+const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-function validBoot(value) {
+function validOptionalUuid(value) {
   return (
-    value == null || (typeof value === "string" && bootPattern.test(value))
+    value == null || (typeof value === "string" && uuidPattern.test(value))
   );
 }
 function bootId() {
@@ -93,7 +93,34 @@ function bootId() {
             }).stdout
           : null;
     const result = value?.trim().toLowerCase();
-    return bootPattern.test(result) ? result : null;
+    return uuidPattern.test(result) ? result : null;
+  } catch {
+    return null;
+  }
+}
+function volumeId(path) {
+  try {
+    const df = spawnSync("/bin/df", ["-P", realpathSync(path)], {
+      encoding: "utf8",
+      timeout: 5000,
+    });
+    if (df.status !== 0) return null;
+    const lines = df.stdout.trim().split("\n");
+    if (lines.length !== 2) return null;
+    const device = lines[1].trim().split(/\s+/)[0];
+    if (!/^\/dev\/disk[0-9]+(?:s[0-9]+)*$/.test(device)) return null;
+    const info = spawnSync("/usr/sbin/diskutil", ["info", "-plist", device], {
+      timeout: 10000,
+    });
+    if (info.status !== 0) return null;
+    const result = spawnSync(
+      "/usr/bin/plutil",
+      ["-extract", "VolumeUUID", "raw", "-"],
+      { input: info.stdout, encoding: "utf8", timeout: 5000 },
+    );
+    const value =
+      result.status === 0 ? result.stdout.trim().toLowerCase() : null;
+    return uuidPattern.test(value) ? value : null;
   } catch {
     return null;
   }
@@ -122,7 +149,8 @@ function readState(lock) {
     state.format === 1 &&
       Number.isSafeInteger(state.pid) &&
       state.pid > 0 &&
-      validBoot(state.boot) &&
+      validOptionalUuid(state.boot) &&
+      validOptionalUuid(state.volume) &&
       typeof state.prefix === "string" &&
       paths(state.prefix).lock === lock &&
       typeof state.link === "string" &&
@@ -130,7 +158,20 @@ function readState(lock) {
       state.lock,
     "unknown update lock metadata",
   );
-  insist(same(stat(lock), state.lock), "update lock identity changed");
+  const lockStat = stat(lock);
+  const currentBoot = process.platform === "darwin" ? bootId() : null;
+  if (state.volume && state.boot && currentBoot && state.boot !== currentBoot) {
+    const volume = volumeId(lock);
+    insist(
+      volume && state.volume === volume,
+      "update volume identity changed or unavailable",
+    );
+    const oldDev = state.lock.dev;
+    for (const recorded of [state.original, state.lock, state.staged]) {
+      if (recorded && recorded.dev === oldDev) recorded.dev = lockStat.dev;
+    }
+  }
+  insist(same(lockStat, state.lock), "update lock identity changed");
   return state;
 }
 function writeState(lock, state) {
@@ -180,10 +221,16 @@ export function acquireUpdate(prefix, original, link) {
   const { modules, lock } = paths(prefix);
   const temp = mkdtempSync(join(modules, ".blood-anything-stage-"));
   try {
+    const volume = process.platform === "darwin" ? volumeId(temp) : null;
+    insist(
+      process.platform !== "darwin" || volume,
+      "cannot identify update volume",
+    );
     const state = {
       format: 1,
       pid: process.pid,
       boot: bootId(),
+      volume,
       prefix,
       original: id(original),
       link,
@@ -263,7 +310,7 @@ function claimLock(lock, mode) {
         insist(
           Number.isSafeInteger(owner.pid) &&
             owner.pid > 0 &&
-            validBoot(owner.boot),
+            validOptionalUuid(owner.boot),
           "unknown recovery claim",
         );
         insist(
