@@ -88,6 +88,7 @@ if (args[0] === 'root') {
   data.version = process.env.TEST_LATEST;
   fs.writeFileSync(pkg, JSON.stringify(data));
   if (process.env.TEST_FAIL_AFTER_PROMOTION === '1' || process.env.TEST_MISSING_UPDATE === '1') {
+    fs.copyFileSync(dest + '/bin/blood-anything.mjs',dest + '/bin/real.mjs');
     const lines = [
       '#!' + process.execPath,
       "import { realpathSync } from 'node:fs';",
@@ -95,7 +96,7 @@ if (args[0] === 'root') {
       "const location = realpathSync(fileURLToPath(new URL('../', import.meta.url)));",
       "if (process.argv.includes('--version')) console.log(process.env.TEST_LATEST);",
       "else if (process.env.TEST_MISSING_UPDATE === '1' || location === realpathSync(process.env.TEST_PACKAGE)) { console.log(JSON.stringify({error:'post-promotion failure'})); process.exitCode = 2; }",
-      "else console.log(JSON.stringify({status:'OK', installed:process.env.TEST_LATEST}));"
+      "else await import('./real.mjs');"
     ];
     fs.writeFileSync(dest + '/bin/blood-anything.mjs', lines.join('\\n') + '\\n', { mode: 0o755 });
   }
@@ -138,6 +139,67 @@ if (args[0] === 'root') {
   return { prefix, dir, base, env, call, calls };
 }
 
+function nextBoot(base, env) {
+  const bootHook = join(base, "boot.mjs");
+  writeFileSync(
+    bootHook,
+    `
+import fs from "node:fs";
+import child from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
+const boot = "00000000-0000-4000-8000-000000000002";
+const read = fs.readFileSync, spawn = child.spawnSync;
+fs.readFileSync = (file, ...args) =>
+  file === "/proc/sys/kernel/random/boot_id" ? boot : read(file, ...args);
+child.spawnSync = (cmd, args, opts) =>
+  cmd === "/usr/sbin/sysctl" && args[1] === "kern.bootsessionuuid"
+    ? { status: 0, stdout: boot } : spawn(cmd, args, opts);
+syncBuiltinESMExports();
+`,
+  );
+  env.NODE_OPTIONS = '--import="' + bootHook + '"';
+}
+
+test("an update receipt requires another boot and the exact installed files, offline", (t) => {
+  const { prefix, base, dir, env, call, calls } = installation(t);
+  const saved = join(base, "saved");
+  cpSync(dir, saved, { recursive: true });
+  const update = () => call("update", "--manager", "npm", "--prefix", prefix);
+  const result = update();
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const { receipt, durability, next_command } = JSON.parse(result.stdout);
+  assert.equal(durability, "pending");
+  assert.match(receipt, /^[0-9a-f]{32}$/);
+  assert.equal(next_command, "blood-anything update --confirm " + receipt);
+  assert.equal(JSON.parse(call("update", "--check").stdout).receipt, receipt);
+  assert.equal(JSON.parse(update().stdout).receipt, receipt);
+  const before = calls();
+  const confirm = (token = receipt, ...args) =>
+    call("update", "--confirm", token, ...args);
+  assert.equal(confirm().status, 2);
+  nextBoot(base, env);
+  assert.equal(confirm("bad").status, 2);
+  assert.equal(confirm("0".repeat(32)).status, 2);
+  assert.equal(confirm(receipt, "--check").status, 2);
+  const expected = {
+    status: "OK",
+    installed: "0.3.0",
+    durability: "confirmed",
+    receipt,
+  };
+  assert.deepEqual(JSON.parse(confirm().stdout), expected);
+  const file = join(dir, "bin", "blood-anything.mjs");
+  const data = readFileSync(file);
+  writeFileSync(file, Buffer.concat([data, Buffer.from("\n")]));
+  assert.match(JSON.parse(confirm().stdout).error, /files do not match/);
+  writeFileSync(file, data);
+  assert.deepEqual(JSON.parse(confirm().stdout), expected);
+  renameSync(dir, join(base, "new"));
+  renameSync(saved, dir);
+  assert.equal(confirm().status, 2);
+  assert.deepEqual(calls(), before);
+});
+
 test("explicit npm update is limited to the running installation and verifies the result", (t) => {
   const { prefix, call, calls, base } = installation(t);
   writeFileSync(join(base, "sentinel"), "unchanged");
@@ -153,7 +215,10 @@ test("explicit npm update is limited to the running installation and verifies th
     assert.ok(view.includes(arg));
   const result = call("update", "--manager", "npm", "--prefix", prefix);
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout), {
+  const { receipt, durability, next_command, ...installed } = JSON.parse(
+    result.stdout,
+  );
+  assert.deepEqual(installed, {
     status: "OK",
     installed: "0.3.0",
     previous: "0.2.0",
@@ -383,24 +448,7 @@ syncBuiltinESMExports();
       const lock = join(prefix, "lib/node_modules/.blood-anything-update.lock");
       const file = join(lock, "owner.json");
       const owner = JSON.parse(readFileSync(file, "utf8"));
-      const bootHook = join(base, "boot.mjs");
-      writeFileSync(
-        bootHook,
-        `
-import fs from "node:fs";
-import child from "node:child_process";
-import { syncBuiltinESMExports } from "node:module";
-const boot = "00000000-0000-4000-8000-000000000002";
-const read = fs.readFileSync, spawn = child.spawnSync;
-fs.readFileSync = (file, ...args) =>
-  file === "/proc/sys/kernel/random/boot_id" ? boot : read(file, ...args);
-child.spawnSync = (cmd, args, opts) =>
-  cmd === "/usr/sbin/sysctl" && args[1] === "kern.bootsessionuuid"
-    ? { status: 0, stdout: boot } : spawn(cmd, args, opts);
-syncBuiltinESMExports();
-`,
-      );
-      env.NODE_OPTIONS = '--import="' + bootHook + '"';
+      nextBoot(base, env);
       const stale = {
         pid: process.pid,
         boot: "00000000-0000-4000-8000-000000000001",
