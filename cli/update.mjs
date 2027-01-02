@@ -2,6 +2,8 @@ import { createHash, randomBytes } from "node:crypto";
 import {
   closeSync,
   cpSync,
+  copyFileSync,
+  chmodSync,
   mkdirSync,
   rmSync,
   openSync,
@@ -75,7 +77,7 @@ function packageReceipt(dir, { nonce, boot, prefix, version }) {
   return hash.digest("hex").slice(0, 32);
 }
 
-function marker(dir) {
+function marker(dir, expectedVersion = version) {
   const path = join(dir, markerName);
   const info = lstatSync(path, { throwIfNoEntry: false });
   if (!info) return null;
@@ -94,7 +96,7 @@ function marker(dir) {
           uuidPattern.test(value.repairBoot))) &&
       typeof value.prefix === "string" &&
       isAbsolute(value.prefix) &&
-      value.version === version,
+      value.version === expectedVersion,
     "invalid update receipt marker",
   );
   return value;
@@ -189,6 +191,12 @@ function confirm(receipt) {
 }
 
 function automaticDirectory(prefix, create = false) {
+  if (process.env.BLOOD_ANYTHING_RECOVERY_DIR && !create)
+    return independentBase(
+      process.env.BLOOD_ANYTHING_RECOVERY_DIR,
+      prefix,
+      false,
+    );
   if (!lstatSync(homedir(), { throwIfNoEntry: false })) return null;
   const home = realpathSync(homedir());
 
@@ -273,13 +281,15 @@ function readAutomatic(dir, prefix) {
       (state.previousMarker === null ||
         /^[0-9a-f]{64}$/.test(state.previousMarker)) &&
       (!state.attemptBoot || uuidPattern.test(state.attemptBoot)) &&
-      (state.confirmed === undefined || state.confirmed === true),
+      (state.confirmed === undefined || state.confirmed === true) &&
+      (state.allowDownload === undefined ||
+        typeof state.allowDownload === "boolean"),
     "invalid automatic update record",
   );
   return state;
 }
-function currentAutomatic(prefix) {
-  const base = automaticDirectory(prefix);
+function currentAutomatic(prefix, externalBase) {
+  const base = externalBase || automaticDirectory(prefix);
   if (!base || !lstatSync(base, { throwIfNoEntry: false })) return null;
   const b = lstatSync(base);
   ensure(
@@ -304,8 +314,133 @@ function currentAutomatic(prefix) {
   ensure(state.receipt === pointer.receipt, "automatic update pointer changed");
   return { base, dir, state };
 }
-function prepareAutomatic(prefix, packageDir, stagedDir, value) {
-  const base = automaticDirectory(prefix, true);
+function independentBase(path, prefix, create = true) {
+  ensure(isAbsolute(path), "recovery directory must be absolute");
+  const stat = lstatSync(path);
+  ensure(
+    stat.isDirectory() && stat.uid === process.getuid() && !(stat.mode & 0o077),
+    "recovery directory must be private and owned by the caller",
+  );
+  const dir = realpathSync(path);
+  ensure(
+    dir !== prefix &&
+      !dir.startsWith(prefix + "/") &&
+      !prefix.startsWith(dir + "/"),
+    "recovery directory must be a physical directory outside the npm prefix",
+  );
+  const configPath = join(dir, "config.json");
+  const configInfo = lstatSync(configPath, { throwIfNoEntry: false });
+  let launcherHash;
+  if (configInfo) {
+    ensure(
+      configInfo.isFile() &&
+        configInfo.uid === process.getuid() &&
+        !(configInfo.mode & 0o077),
+      "unsafe recovery configuration",
+    );
+    const config = readJson(configPath);
+    launcherHash = config.launcherHash;
+    ensure(
+      config.schema === 1 && config.prefix === prefix,
+      "recovery directory belongs to another prefix",
+    );
+  } else {
+    ensure(create, "recovery configuration is missing");
+    ensure(readdirSync(dir).length === 0, "recovery directory must be empty");
+    const source = join(root, "cli/update-launcher.mjs");
+    launcherHash = createHash("sha256")
+      .update(readFileSync(source))
+      .digest("hex");
+    writeFileSync(
+      configPath,
+      JSON.stringify({ schema: 1, prefix, launcherHash }),
+      {
+        flag: "wx",
+        mode: 0o600,
+      },
+    );
+    syncPath(configPath);
+    mkdirSync(join(dir, "bin"), { mode: 0o700 });
+    copyFileSync(source, join(dir, "bin/blood-anything"));
+    chmodSync(join(dir, "bin/blood-anything"), 0o700);
+    syncPath(join(dir, "bin/blood-anything"));
+    syncPath(join(dir, "bin"));
+    syncPath(dir);
+  }
+  const bin = join(dir, "bin/blood-anything");
+  ensure(
+    lstatSync(bin).isFile() &&
+      createHash("sha256").update(readFileSync(bin)).digest("hex") ===
+        launcherHash,
+    "recovery launcher is missing or changed",
+  );
+  const base = join(dir, "state");
+  const baseInfo = lstatSync(base, { throwIfNoEntry: false });
+  if (!baseInfo) {
+    ensure(create, "recovery state directory is missing");
+    mkdirSync(base, { mode: 0o700 });
+    syncPath(dir);
+  } else
+    ensure(
+      baseInfo.isDirectory() &&
+        baseInfo.uid === process.getuid() &&
+        !(baseInfo.mode & 0o077),
+      "unsafe recovery state directory",
+    );
+  return base;
+}
+function prepareIndependent(automatic, prefix, path) {
+  ensure(
+    automatic && automatic.base === join(path, "state"),
+    "invalid recovery state",
+  );
+  const runtime = join(automatic.dir, "runtime");
+  mkdirSync(runtime, { mode: 0o700 });
+  mkdirSync(join(runtime, "cli"), { mode: 0o700 });
+  for (const file of ["update.mjs", "update-recovery.mjs", "system.mjs"]) {
+    copyFileSync(join(root, "cli", file), join(runtime, "cli", file));
+  }
+  copyFileSync(join(root, "package.json"), join(runtime, "package.json"));
+  syncTree(runtime);
+  syncPath(automatic.dir);
+}
+export function cancelIndependent(prefix, externalBase, receipt) {
+  prefix = realpathSync(prefix);
+  const dir = join(prefix, "lib/node_modules/@vincentkoc/blood-anything");
+  const bin = join(prefix, "bin/blood-anything");
+  ensure(
+    realpathSync(dir) === dir &&
+      realpathSync(bin) === join(dir, "bin/blood-anything.mjs"),
+    "unexpected command link",
+  );
+  const lock = acquireUpdate(prefix, lstatSync(dir), readlinkSync(bin));
+  try {
+    const current = currentAutomatic(prefix, externalBase);
+    ensure(
+      current && !current.state.confirmed && current.state.receipt === receipt,
+      "no matching pending recovery",
+    );
+    stateFile(current.base, { receipt, cancelled: true });
+    rmSync(current.dir, { recursive: true, force: true });
+    syncPath(current.base);
+    return {
+      status: "OK",
+      installed: readJson(join(dir, "package.json")).version,
+      cancelled: receipt,
+    };
+  } finally {
+    retireUpdate(lock, prefix);
+  }
+}
+function prepareAutomatic(
+  prefix,
+  packageDir,
+  stagedDir,
+  value,
+  externalBase,
+  allowDownload,
+) {
+  const base = externalBase || automaticDirectory(prefix, true);
   if (!base) return null;
   if (!lstatSync(base, { throwIfNoEntry: false }))
     mkdirSync(base, { mode: 0o700 });
@@ -320,6 +455,7 @@ function prepareAutomatic(prefix, packageDir, stagedDir, value) {
     const state = {
       ...value,
       previous: version,
+      allowDownload: !!allowDownload,
       previousHash: packageReceipt(packageDir, value),
       previousMarker: markerDigest(packageDir),
     };
@@ -346,7 +482,7 @@ function prepareAutomatic(prefix, packageDir, stagedDir, value) {
 }
 function discardInactiveSnapshot(automatic, prefix) {
   try {
-    const active = currentAutomatic(prefix);
+    const active = currentAutomatic(prefix, automatic.base);
     if (!active || active.state.receipt !== automatic.state.receipt)
       rmSync(automatic.dir, { recursive: true, force: true });
   } catch {
@@ -369,14 +505,23 @@ function activateAutomatic(automatic, prefix) {
   }
   syncPath(automatic.base);
 }
-export function automaticRecovery() {
-  const packageDir = realpathSync(root);
-  const prefix = resolve(packageDir, "../../../..");
+export function automaticRecovery(options = {}) {
+  const packageDir = options.prefix
+    ? realpathSync(
+        join(options.prefix, "lib/node_modules/@vincentkoc/blood-anything"),
+      )
+    : realpathSync(root);
+  const prefix = options.prefix
+    ? realpathSync(options.prefix)
+    : resolve(packageDir, "../../../..");
+  const installedVersion = options.prefix
+    ? readJson(join(packageDir, "package.json")).version
+    : version;
   if (
     packageDir !== join(prefix, "lib/node_modules/@vincentkoc/blood-anything")
   )
     return false;
-  const current = currentAutomatic(prefix);
+  const current = currentAutomatic(prefix, options.externalBase);
   if (!current) return false;
   const lockPath = join(prefix, "lib/node_modules/.blood-anything-update.lock");
   if (lstatSync(lockPath, { throwIfNoEntry: false })) {
@@ -400,13 +545,13 @@ export function automaticRecovery() {
     !currentBoot ||
     currentBoot === state.boot ||
     currentBoot === state.attemptBoot ||
-    (version === state.version &&
-      marker(packageDir)?.repairBoot === currentBoot)
+    (installedVersion === state.version &&
+      marker(packageDir, installedVersion)?.repairBoot === currentBoot)
   )
     return false;
   const installed = readJson(join(packageDir, "package.json"));
   ensure(
-    installed.name === name && installed.version === version,
+    installed.name === name && installed.version === installedVersion,
     "automatic update installation changed",
   );
   const bin = join(prefix, "bin/blood-anything");
@@ -417,8 +562,8 @@ export function automaticRecovery() {
       lstatSync(resolve(dirname(bin), readlinkSync(bin))).isFile(),
     "automatic update command link changed",
   );
-  if (version === state.version) {
-    const markerValue = marker(packageDir);
+  if (installedVersion === state.version) {
+    const markerValue = marker(packageDir, installedVersion);
     ensure(
       markerValue &&
         markerValue.receipt === state.receipt &&
@@ -434,7 +579,7 @@ export function automaticRecovery() {
       readlinkSync(bin),
     );
     try {
-      const refreshed = currentAutomatic(prefix);
+      const refreshed = currentAutomatic(prefix, options.externalBase);
       ensure(
         refreshed &&
           refreshed.dir === dir &&
@@ -447,7 +592,7 @@ export function automaticRecovery() {
         packageReceipt(packageDir, state) === state.receipt,
         "automatic update installation changed",
       );
-      const confirmedMarker = marker(packageDir);
+      const confirmedMarker = marker(packageDir, installedVersion);
       ensure(
         confirmedMarker &&
           confirmedMarker.receipt === state.receipt &&
@@ -466,36 +611,49 @@ export function automaticRecovery() {
     return false;
   }
   ensure(
-    version === state.previous &&
+    installedVersion === state.previous &&
       packageReceipt(packageDir, state) === state.previousHash &&
       markerDigest(packageDir) === state.previousMarker,
     "automatic update cannot replace changed installation",
   );
   const snapshot = join(dir, "snapshot");
-  ensure(
-    lstatSync(snapshot).isDirectory() &&
-      packageReceipt(snapshot, state) === state.receipt,
-    "automatic update snapshot changed",
-  );
-  ensure(
-    lstatSync(join(snapshot, markerName)).isFile(),
-    "automatic update snapshot marker changed",
-  );
-  const snapshotMarker = readJson(join(snapshot, markerName));
-  ensure(
-    snapshotMarker.schema === 1 &&
-      snapshotMarker.receipt === state.receipt &&
-      snapshotMarker.nonce === state.nonce &&
-      snapshotMarker.boot === state.boot &&
-      snapshotMarker.prefix === prefix &&
-      snapshotMarker.version === state.version,
-    "automatic update snapshot receipt changed",
-  );
+  const snapshotInfo = lstatSync(snapshot, { throwIfNoEntry: false });
+  if (snapshotInfo) {
+    ensure(
+      snapshotInfo.isDirectory() &&
+        packageReceipt(snapshot, state) === state.receipt,
+      "automatic update snapshot changed",
+    );
+    ensure(
+      lstatSync(join(snapshot, markerName)).isFile(),
+      "automatic update snapshot marker changed",
+    );
+    const saved = readJson(join(snapshot, markerName));
+    ensure(
+      saved.schema === 1 &&
+        saved.receipt === state.receipt &&
+        saved.nonce === state.nonce &&
+        saved.boot === state.boot &&
+        saved.prefix === prefix &&
+        saved.version === state.version,
+      "automatic update snapshot receipt changed",
+    );
+  } else {
+    ensure(state.allowDownload, "automatic update snapshot is missing");
+  }
+  const snapshotMarker = {
+    schema: 1,
+    receipt: state.receipt,
+    nonce: state.nonce,
+    boot: state.boot,
+    prefix,
+    version: state.version,
+  };
   const original = lstatSync(packageDir);
   const link = readlinkSync(bin);
   const staging = acquireUpdate(prefix, original, link);
   try {
-    const refreshed = currentAutomatic(prefix);
+    const refreshed = currentAutomatic(prefix, options.externalBase);
     ensure(
       refreshed &&
         refreshed.dir === dir &&
@@ -507,13 +665,40 @@ export function automaticRecovery() {
     state.attemptBoot = currentBoot;
     stateFile(dir, state);
     const staged = join(staging, "automatic");
-    cpSync(snapshot, staged, {
-      recursive: true,
-      dereference: false,
-      verbatimSymlinks: true,
-      errorOnExist: true,
-      force: false,
-    });
+    if (snapshotInfo) {
+      cpSync(snapshot, staged, {
+        recursive: true,
+        dereference: false,
+        verbatimSymlinks: true,
+        errorOnExist: true,
+        force: false,
+      });
+    } else {
+      const npmPrefix = mkdtempSync(join(staging, "npm-"));
+      run(
+        process.execPath,
+        [join(staging, "recovery.mjs"), "install", npmPrefix, state.version],
+        { cwd: staging, timeout: 300000 },
+      );
+      const downloaded = join(
+        npmPrefix,
+        "lib/node_modules/@vincentkoc/blood-anything",
+      );
+      ensure(
+        lstatSync(downloaded).isDirectory() &&
+          realpathSync(downloaded) === downloaded,
+        "downloaded package path changed unexpectedly",
+      );
+      ensure(
+        !lstatSync(join(downloaded, markerName), { throwIfNoEntry: false }),
+        "downloaded package contains a receipt marker",
+      );
+      ensure(
+        packageReceipt(downloaded, state) === state.receipt,
+        "downloaded package differs from update receipt",
+      );
+      durableRename(downloaded, staged);
+    }
     ensure(
       packageReceipt(staged, state) === state.receipt,
       "automatic update copy changed",
@@ -580,6 +765,8 @@ export function update(_, flags = {}) {
   if (flags["cancel-recovery"] !== undefined) {
     ensure(
       !flags.check &&
+        !flags["recovery-dir"] &&
+        !flags["allow-recovery-download"] &&
         flags.confirm === undefined &&
         flags.manager === undefined &&
         flags.prefix === undefined,
@@ -616,14 +803,21 @@ export function update(_, flags = {}) {
   }
   if (flags.confirm !== undefined) {
     ensure(
-      !flags.check && flags.manager === undefined && flags.prefix === undefined,
+      !flags.check &&
+        !flags["recovery-dir"] &&
+        !flags["allow-recovery-download"] &&
+        flags.manager === undefined &&
+        flags.prefix === undefined,
       "--confirm cannot be combined with --check, --manager or --prefix",
     );
     return confirm(flags.confirm);
   }
   if (flags.check) {
     ensure(
-      flags.manager === undefined && flags.prefix === undefined,
+      flags.manager === undefined &&
+        flags.prefix === undefined &&
+        !flags["recovery-dir"] &&
+        !flags["allow-recovery-download"],
       "--check cannot be combined with --manager or --prefix",
     );
     const value = marker(root);
@@ -645,6 +839,7 @@ export function update(_, flags = {}) {
     "use update --check or update --manager npm --prefix ABSOLUTE_PREFIX",
   );
   const prefix = realpathSync(flags.prefix);
+  let externalBase = null;
   const modules = run("npm", ["root", "--global", "--prefix", prefix])
     .toString()
     .trim();
@@ -722,6 +917,8 @@ export function update(_, flags = {}) {
       ...(value ? pending(value) : {}),
     };
   }
+  if (flags["recovery-dir"])
+    externalBase = independentBase(flags["recovery-dir"], prefix);
   const receiptBoot = bootId();
   ensure(
     receiptBoot,
@@ -801,7 +998,12 @@ export function update(_, flags = {}) {
       );
       ensure(
         description.status === "OK" &&
-          updateCommand?.options?.confirm?.type === "string",
+          updateCommand?.options?.confirm?.type === "string" &&
+          (!externalBase ||
+            updateCommand.options["recovery-dir"]?.type === "string") &&
+          (!flags["allow-recovery-download"] ||
+            updateCommand.options["allow-recovery-download"]?.type ===
+              "boolean"),
         "target does not support update confirmation",
       );
       verify(join(stagedDir, "bin/blood-anything.mjs"));
@@ -828,9 +1030,19 @@ export function update(_, flags = {}) {
       "installation changed during update",
     );
     try {
-      automatic = prepareAutomatic(prefix, packageDir, stagedDir, receiptData);
+      automatic = prepareAutomatic(
+        prefix,
+        packageDir,
+        stagedDir,
+        receiptData,
+        externalBase,
+        flags["allow-recovery-download"],
+      );
+      if (externalBase)
+        prepareIndependent(automatic, prefix, dirname(externalBase));
     } catch (error) {
-      if (!["EACCES", "EROFS", "EPERM"].includes(error.code)) throw error;
+      if (externalBase || !["EACCES", "EROFS", "EPERM"].includes(error.code))
+        throw error;
     }
     syncTree(stagedDir);
     syncAncestors(stagedDir, staging);
@@ -876,6 +1088,9 @@ export function update(_, flags = {}) {
     changed: true,
     ...pending(receiptData),
     ...(!automatic ? { automatic_recovery: "unavailable" } : {}),
+    ...(externalBase
+      ? { recovery_command: join(dirname(externalBase), "bin/blood-anything") }
+      : {}),
   };
 }
 
@@ -884,6 +1099,16 @@ export const updateCommands = {
     "",
     "Check npm or update this npm installation in an explicit prefix",
     {
+      "recovery-dir": {
+        type: "string",
+        description:
+          "Existing private directory on independent storage for the recovery launcher",
+      },
+      "allow-recovery-download": {
+        type: "boolean",
+        description:
+          "Permit exact-version npm recovery when the saved copy is missing",
+      },
       "cancel-recovery": {
         type: "string",
         description: "Cancel a pending receipt before a deliberate rollback",
