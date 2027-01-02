@@ -25,6 +25,7 @@ import {
   durableRename,
   recoverPending,
   recoverUpdate,
+  replaceBin,
   restoreBin,
   syncAncestors,
   syncPath,
@@ -147,15 +148,7 @@ function confirm(receipt) {
   );
   const bin = join(prefix, "bin/blood-anything");
   const expected = join(packageDir, "bin/blood-anything.mjs");
-  ensure(
-    lstatSync(bin).isSymbolicLink() && realpathSync(bin) === expected,
-    "public command does not point to this installation",
-  );
-  const linkTarget = resolve(dirname(bin), readlinkSync(bin));
-  ensure(
-    lstatSync(linkTarget).isFile(),
-    "public command must directly link to this installation",
-  );
+  const link = commandLink(prefix, expected);
   const lock = join(prefix, "lib/node_modules/.blood-anything-update.lock");
   ensure(
     !lstatSync(lock, { throwIfNoEntry: false }),
@@ -184,7 +177,7 @@ function confirm(receipt) {
     current.dev === packageStat.dev &&
       current.ino === packageStat.ino &&
       !lstatSync(lock, { throwIfNoEntry: false }) &&
-      realpathSync(bin) === expected,
+      readlinkSync(bin) === link,
     "installation changed during confirmation",
   );
   return { status: "OK", installed: version, durability: "confirmed", receipt };
@@ -233,12 +226,16 @@ function automaticDirectory(prefix, create = false) {
   );
   return join(base, createHash("sha256").update(prefix).digest("hex"));
 }
-function stateFile(dir, value) {
+function stateFile(dir, value, file = "state.json") {
   const tmp = join(dir, "state.next-" + randomBytes(8).toString("hex"));
   try {
-    writeFileSync(tmp, JSON.stringify(value), { flag: "wx", mode: 0o600 });
+    writeFileSync(tmp, Buffer.isBuffer(value) ? value : JSON.stringify(value), {
+      flag: "wx",
+      mode: 0o600,
+    });
+    if (file === "config.json") chmodSync(tmp, 0o644);
     syncPath(tmp);
-    durableRename(tmp, join(dir, "state.json"));
+    durableRename(tmp, join(dir, file));
   } finally {
     rmSync(tmp, { force: true });
   }
@@ -289,7 +286,13 @@ function readAutomatic(dir, prefix) {
   return state;
 }
 function currentAutomatic(prefix, externalBase) {
-  const base = externalBase || automaticDirectory(prefix);
+  let base = externalBase;
+  if (!base && !process.env.BLOOD_ANYTHING_RECOVERY_DIR) {
+    const managed = join(prefix, "lib/node_modules/.blood-anything-launcher");
+    if (lstatSync(managed, { throwIfNoEntry: false }))
+      base = independentBase(managed, prefix, false, null, false);
+  }
+  base ||= automaticDirectory(prefix);
   if (!base || !lstatSync(base, { throwIfNoEntry: false })) return null;
   const b = lstatSync(base);
   ensure(
@@ -314,17 +317,30 @@ function currentAutomatic(prefix, externalBase) {
   ensure(state.receipt === pointer.receipt, "automatic update pointer changed");
   return { base, dir, state };
 }
-function independentBase(path, prefix, create = true) {
+function independentBase(
+  path,
+  prefix,
+  create = true,
+  statePath = null,
+  requireState = true,
+) {
   ensure(isAbsolute(path), "recovery directory must be absolute");
   const stat = lstatSync(path);
+  const expectedManaged = join(
+    prefix,
+    "lib/node_modules/.blood-anything-launcher",
+  );
   ensure(
-    stat.isDirectory() && stat.uid === process.getuid() && !(stat.mode & 0o077),
+    stat.isDirectory() &&
+      stat.uid === process.getuid() &&
+      !(stat.mode & (path === expectedManaged ? 0o022 : 0o077)),
     "recovery directory must be private and owned by the caller",
   );
   const dir = realpathSync(path);
+  const managed = dir === expectedManaged;
   ensure(
     dir !== prefix &&
-      !dir.startsWith(prefix + "/") &&
+      (managed || !dir.startsWith(prefix + "/")) &&
       !prefix.startsWith(dir + "/"),
     "recovery directory must be a physical directory outside the npm prefix",
   );
@@ -335,13 +351,20 @@ function independentBase(path, prefix, create = true) {
     ensure(
       configInfo.isFile() &&
         configInfo.uid === process.getuid() &&
-        !(configInfo.mode & 0o077),
+        !(configInfo.mode & 0o022),
       "unsafe recovery configuration",
     );
     const config = readJson(configPath);
     launcherHash = config.launcherHash;
     ensure(
-      config.schema === 1 && config.prefix === prefix,
+      (config.schema === 1 || config.schema === 2) &&
+        config.prefix === prefix &&
+        (config.schema !== 1 ||
+          (!(stat.mode & 0o077) && !(configInfo.mode & 0o077))) &&
+        (config.schema !== 2 || managed) &&
+        (config.schema !== 2 ||
+          (isAbsolute(config.stateBase) &&
+            (!statePath || config.stateBase === statePath))),
       "recovery directory belongs to another prefix",
     );
   } else {
@@ -353,16 +376,20 @@ function independentBase(path, prefix, create = true) {
       .digest("hex");
     writeFileSync(
       configPath,
-      JSON.stringify({ schema: 1, prefix, launcherHash }),
+      JSON.stringify(
+        statePath
+          ? { schema: 2, prefix, launcherHash, stateBase: statePath }
+          : { schema: 1, prefix, launcherHash },
+      ),
       {
         flag: "wx",
-        mode: 0o600,
+        mode: statePath ? 0o644 : 0o600,
       },
     );
     syncPath(configPath);
-    mkdirSync(join(dir, "bin"), { mode: 0o700 });
+    mkdirSync(join(dir, "bin"), { mode: statePath ? 0o755 : 0o700 });
     copyFileSync(source, join(dir, "bin/blood-anything"));
-    chmodSync(join(dir, "bin/blood-anything"), 0o700);
+    chmodSync(join(dir, "bin/blood-anything"), statePath ? 0o755 : 0o700);
     syncPath(join(dir, "bin/blood-anything"));
     syncPath(join(dir, "bin"));
     syncPath(dir);
@@ -374,7 +401,9 @@ function independentBase(path, prefix, create = true) {
         launcherHash,
     "recovery launcher is missing or changed",
   );
-  const base = join(dir, "state");
+  const config = readJson(configPath);
+  const base = config.schema === 2 ? config.stateBase : join(dir, "state");
+  if (!create && !requireState) return base;
   const baseInfo = lstatSync(base, { throwIfNoEntry: false });
   if (!baseInfo) {
     ensure(create, "recovery state directory is missing");
@@ -389,9 +418,81 @@ function independentBase(path, prefix, create = true) {
     );
   return base;
 }
+function prepareManagedLauncher(prefix, statePath) {
+  const modules = join(prefix, "lib/node_modules");
+  const target = join(modules, ".blood-anything-launcher");
+  if (!lstatSync(target, { throwIfNoEntry: false })) {
+    const temp = mkdtempSync(join(modules, ".blood-anything-launcher-stage-"));
+    try {
+      chmodSync(temp, 0o755);
+      mkdirSync(join(temp, "bin"), { mode: 0o755 });
+      chmodSync(join(temp, "bin"), 0o755);
+      const source = join(root, "cli/update-launcher.mjs");
+      const launcherHash = createHash("sha256")
+        .update(readFileSync(source))
+        .digest("hex");
+      writeFileSync(
+        join(temp, "config.json"),
+        JSON.stringify({
+          schema: 2,
+          prefix,
+          launcherHash,
+          stateBase: statePath,
+        }),
+        { flag: "wx", mode: 0o644 },
+      );
+      chmodSync(join(temp, "config.json"), 0o644);
+      copyFileSync(source, join(temp, "bin/blood-anything"));
+      chmodSync(join(temp, "bin/blood-anything"), 0o755);
+      syncTree(temp);
+      ensure(
+        !lstatSync(target, { throwIfNoEntry: false }),
+        "recovery launcher was created concurrently",
+      );
+      durableRename(temp, target);
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
+  }
+  return target;
+}
+function commandLink(prefix, expected) {
+  const bin = join(prefix, "bin/blood-anything");
+  ensure(lstatSync(bin).isSymbolicLink(), "command is not a symbolic link");
+  const link = readlinkSync(bin);
+  const target = realpathSync(bin);
+  ensure(
+    lstatSync(resolve(dirname(bin), link)).isFile(),
+    "command must be a direct link",
+  );
+  if (target !== expected) {
+    const dir = dirname(dirname(target));
+    ensure(
+      dir === join(prefix, "lib/node_modules/.blood-anything-launcher") &&
+        target === join(dir, "bin/blood-anything"),
+      "unexpected command link",
+    );
+    independentBase(dir, prefix, false, null, false);
+  }
+  return link;
+}
+function restoreNpmCommand(prefix) {
+  const bin = join(prefix, "bin/blood-anything");
+  const managed = join(
+    prefix,
+    "lib/node_modules/.blood-anything-launcher/bin/blood-anything",
+  );
+  if (readlinkSync(bin) === managed)
+    replaceBin(
+      bin,
+      "../lib/node_modules/@vincentkoc/blood-anything/bin/blood-anything.mjs",
+      managed,
+    );
+}
 function prepareIndependent(automatic, prefix, path) {
   ensure(
-    automatic && automatic.base === join(path, "state"),
+    automatic &&
+      automatic.base === independentBase(path, prefix, false, automatic.base),
     "invalid recovery state",
   );
   const runtime = join(automatic.dir, "runtime");
@@ -410,7 +511,7 @@ export function cancelIndependent(prefix, externalBase, receipt) {
   const bin = join(prefix, "bin/blood-anything");
   ensure(
     realpathSync(dir) === dir &&
-      realpathSync(bin) === join(dir, "bin/blood-anything.mjs"),
+      commandLink(prefix, join(dir, "bin/blood-anything.mjs")),
     "unexpected command link",
   );
   const lock = acquireUpdate(prefix, lstatSync(dir), readlinkSync(bin));
@@ -423,6 +524,7 @@ export function cancelIndependent(prefix, externalBase, receipt) {
     stateFile(current.base, { receipt, cancelled: true });
     rmSync(current.dir, { recursive: true, force: true });
     syncPath(current.base);
+    restoreNpmCommand(prefix);
     return {
       status: "OK",
       installed: readJson(join(dir, "package.json")).version,
@@ -489,8 +591,7 @@ function discardInactiveSnapshot(automatic, prefix) {
     return;
   }
 }
-function activateAutomatic(automatic, prefix) {
-  stateFile(automatic.base, { receipt: automatic.state.receipt });
+function prunePreviousSnapshots(automatic, prefix) {
   for (const name of readdirSync(automatic.base)) {
     if (!receiptPattern.test(name) || name === automatic.state.receipt)
       continue;
@@ -556,12 +657,7 @@ export function automaticRecovery(options = {}) {
   );
   const bin = join(prefix, "bin/blood-anything");
   const expected = join(packageDir, "bin/blood-anything.mjs");
-  ensure(
-    lstatSync(bin).isSymbolicLink() &&
-      realpathSync(bin) === expected &&
-      lstatSync(resolve(dirname(bin), readlinkSync(bin))).isFile(),
-    "automatic update command link changed",
-  );
+  commandLink(prefix, expected);
   if (installedVersion === state.version) {
     const markerValue = marker(packageDir, installedVersion);
     ensure(
@@ -605,6 +701,7 @@ export function automaticRecovery(options = {}) {
       stateFile(dir, state);
       rmSync(join(dir, "snapshot"), { recursive: true, force: true });
       syncPath(dir);
+      restoreNpmCommand(prefix);
     } finally {
       retireUpdate(lock, prefix);
     }
@@ -767,6 +864,7 @@ export function update(_, flags = {}) {
       !flags.check &&
         !flags["recovery-dir"] &&
         !flags["allow-recovery-download"] &&
+        !flags["offline-recovery"] &&
         flags.confirm === undefined &&
         flags.manager === undefined &&
         flags.prefix === undefined,
@@ -781,7 +879,7 @@ export function update(_, flags = {}) {
     );
     const bin = join(prefix, "bin/blood-anything");
     ensure(
-      realpathSync(bin) === join(dir, "bin/blood-anything.mjs"),
+      commandLink(prefix, join(dir, "bin/blood-anything.mjs")),
       "unexpected command link",
     );
     const lock = acquireUpdate(prefix, lstatSync(dir), readlinkSync(bin));
@@ -806,6 +904,7 @@ export function update(_, flags = {}) {
       !flags.check &&
         !flags["recovery-dir"] &&
         !flags["allow-recovery-download"] &&
+        !flags["offline-recovery"] &&
         flags.manager === undefined &&
         flags.prefix === undefined,
       "--confirm cannot be combined with --check, --manager or --prefix",
@@ -817,7 +916,8 @@ export function update(_, flags = {}) {
       flags.manager === undefined &&
         flags.prefix === undefined &&
         !flags["recovery-dir"] &&
-        !flags["allow-recovery-download"],
+        !flags["allow-recovery-download"] &&
+        !flags["offline-recovery"],
       "--check cannot be combined with --manager or --prefix",
     );
     const value = marker(root);
@@ -869,19 +969,8 @@ export function update(_, flags = {}) {
   );
   const bin = join(prefix, "bin", "blood-anything");
   const expectedBin = join(originalDir, "bin", "blood-anything.mjs");
-  ensure(lstatSync(bin).isSymbolicLink(), "command is not a symbolic link");
-  const originalLink = readlinkSync(bin);
-  ensure(
-    realpathSync(bin) === expectedBin,
-    "command does not point to the selected installation",
-  );
-  const linkTarget = isAbsolute(originalLink)
-    ? originalLink
-    : dirname(bin) + "/" + originalLink;
-  ensure(
-    lstatSync(linkTarget).isFile(),
-    "command must be a direct link to the installed package",
-  );
+  let originalLink = commandLink(prefix, expectedBin);
+  const initialLink = originalLink;
   const installed = readJson(join(packageDir, "package.json"));
   ensure(
     installed.name === name && installed.version === version,
@@ -917,8 +1006,73 @@ export function update(_, flags = {}) {
       ...(value ? pending(value) : {}),
     };
   }
-  if (flags["recovery-dir"])
+  ensure(
+    !(flags["allow-recovery-download"] && flags["offline-recovery"]),
+    "--allow-recovery-download and --offline-recovery cannot be combined",
+  );
+  let independentDir;
+  if (flags["recovery-dir"]) {
+    independentDir = flags["recovery-dir"];
     externalBase = independentBase(flags["recovery-dir"], prefix);
+  } else {
+    try {
+      const homeBase = automaticDirectory(prefix, true);
+      if (homeBase) {
+        if (!lstatSync(homeBase, { throwIfNoEntry: false }))
+          mkdirSync(homeBase, { mode: 0o700 });
+        const owner = lstatSync(homeBase);
+        ensure(
+          owner.isDirectory() &&
+            owner.uid === process.getuid() &&
+            !(owner.mode & 0o077),
+          "unsafe automatic update state",
+        );
+        independentDir = prepareManagedLauncher(
+          prefix,
+          join(homeBase, "independent-state"),
+        );
+        let configured = independentBase(
+          independentDir,
+          prefix,
+          false,
+          null,
+          false,
+        );
+        const preferred = join(homeBase, "independent-state");
+        if (
+          configured !== preferred &&
+          !lstatSync(configured, { throwIfNoEntry: false })
+        ) {
+          const config = readJson(join(independentDir, "config.json"));
+          ensure(
+            config.schema === 2 && config.stateBase === configured,
+            "recovery configuration changed",
+          );
+          stateFile(
+            independentDir,
+            { ...config, stateBase: preferred },
+            "config.json",
+          );
+          configured = preferred;
+        }
+        externalBase = independentBase(
+          independentDir,
+          prefix,
+          true,
+          configured,
+        );
+        const target = join(independentDir, "bin/blood-anything");
+        if (realpathSync(bin) !== target) {
+          replaceBin(bin, target, originalLink);
+          originalLink = target;
+        }
+      }
+    } catch (error) {
+      if (!["EACCES", "EROFS", "EPERM"].includes(error.code)) throw error;
+      externalBase = null;
+      independentDir = null;
+    }
+  }
   const receiptBoot = bootId();
   ensure(
     receiptBoot,
@@ -936,6 +1090,8 @@ export function update(_, flags = {}) {
   const backup = join(staging, "previous");
   let automatic;
   let activated = false;
+  let published = false;
+  let previousPointer;
   try {
     const npmPrefix = mkdtempSync(join(staging, "npm-"));
     const stagedDir = join(
@@ -999,11 +1155,13 @@ export function update(_, flags = {}) {
       ensure(
         description.status === "OK" &&
           updateCommand?.options?.confirm?.type === "string" &&
-          (!externalBase ||
+          (!flags["recovery-dir"] ||
             updateCommand.options["recovery-dir"]?.type === "string") &&
           (!flags["allow-recovery-download"] ||
             updateCommand.options["allow-recovery-download"]?.type ===
-              "boolean"),
+              "boolean") &&
+          (realpathSync(bin) === expectedBin ||
+            updateCommand.options["offline-recovery"]?.type === "boolean"),
         "target does not support update confirmation",
       );
       verify(join(stagedDir, "bin/blood-anything.mjs"));
@@ -1016,7 +1174,7 @@ export function update(_, flags = {}) {
       );
     }
     ensure(
-      realpathSync(bin) === expectedBin,
+      readlinkSync(bin) === originalLink,
       "updated command does not point to the installed package",
     );
     ensure(
@@ -1030,19 +1188,25 @@ export function update(_, flags = {}) {
       "installation changed during update",
     );
     try {
-      automatic = prepareAutomatic(
-        prefix,
-        packageDir,
-        stagedDir,
-        receiptData,
-        externalBase,
-        flags["allow-recovery-download"],
-      );
       if (externalBase)
-        prepareIndependent(automatic, prefix, dirname(externalBase));
+        automatic = prepareAutomatic(
+          prefix,
+          packageDir,
+          stagedDir,
+          receiptData,
+          externalBase,
+          flags["allow-recovery-download"] ||
+            (!flags["recovery-dir"] && !flags["offline-recovery"]),
+        );
+      if (externalBase) prepareIndependent(automatic, prefix, independentDir);
     } catch (error) {
-      if (externalBase || !["EACCES", "EROFS", "EPERM"].includes(error.code))
+      if (
+        flags["recovery-dir"] ||
+        !["EACCES", "EROFS", "EPERM"].includes(error.code)
+      )
         throw error;
+      if (automatic) discardInactiveSnapshot(automatic, prefix);
+      automatic = null;
     }
     syncTree(stagedDir);
     syncAncestors(stagedDir, staging);
@@ -1058,14 +1222,61 @@ export function update(_, flags = {}) {
     durableRename(stagedDir, packageDir);
     verify(expectedBin);
     ensure(
-      realpathSync(linkTarget) === expectedBin,
+      lstatSync(expectedBin).isFile(),
       "saved command no longer points to the installed package",
     );
-    restoreBin(staging);
-    if (automatic) activateAutomatic(automatic, prefix);
+    if (automatic) {
+      const pointer = join(automatic.base, "state.json");
+      const pointerInfo = lstatSync(pointer, { throwIfNoEntry: false });
+      if (pointerInfo) {
+        ensure(
+          pointerInfo.isFile() &&
+            pointerInfo.uid === process.getuid() &&
+            !(pointerInfo.mode & 0o077),
+          "unsafe automatic update pointer",
+        );
+        ensure(pointerInfo.size <= 4096, "oversized automatic update pointer");
+      }
+      previousPointer = pointerInfo ? readFileSync(pointer) : null;
+      stateFile(automatic.base, { receipt: automatic.state.receipt });
+      published = true;
+    }
+    if (
+      flags["recovery-dir"] &&
+      originalLink ===
+        join(
+          prefix,
+          "lib/node_modules/.blood-anything-launcher/bin/blood-anything",
+        )
+    ) {
+      const prior = currentAutomatic(
+        prefix,
+        independentBase(
+          dirname(dirname(originalLink)),
+          prefix,
+          false,
+          null,
+          false,
+        ),
+      );
+      if (prior && !prior.state.confirmed)
+        stateFile(prior.base, {
+          receipt: prior.state.receipt,
+          cancelled: true,
+        });
+    }
+    restoreBin(staging, !automatic);
+    if (automatic) prunePreviousSnapshots(automatic, prefix);
     activated = true;
     retireUpdate(staging, prefix);
   } catch (error) {
+    if (automatic && published && !activated) {
+      if (previousPointer) stateFile(automatic.base, previousPointer);
+      else {
+        rmSync(join(automatic.base, "state.json"), { force: true });
+        syncPath(automatic.base);
+      }
+    }
     if (automatic && !activated) discardInactiveSnapshot(automatic, prefix);
     if (!lstatSync(staging, { throwIfNoEntry: false })) throw error;
     try {
@@ -1078,6 +1289,8 @@ export function update(_, flags = {}) {
         { cause: restoreError },
       );
     }
+    if (originalLink !== initialLink && readlinkSync(bin) === originalLink)
+      replaceBin(bin, initialLink, originalLink);
     throw error;
   }
 
@@ -1088,8 +1301,8 @@ export function update(_, flags = {}) {
     changed: true,
     ...pending(receiptData),
     ...(!automatic ? { automatic_recovery: "unavailable" } : {}),
-    ...(externalBase
-      ? { recovery_command: join(dirname(externalBase), "bin/blood-anything") }
+    ...(externalBase && flags["recovery-dir"]
+      ? { recovery_command: join(independentDir, "bin/blood-anything") }
       : {}),
   };
 }
@@ -1108,6 +1321,10 @@ export const updateCommands = {
         type: "boolean",
         description:
           "Permit exact-version npm recovery when the saved copy is missing",
+      },
+      "offline-recovery": {
+        type: "boolean",
+        description: "Disable network recovery if the saved copy is missing",
       },
       "cancel-recovery": {
         type: "string",

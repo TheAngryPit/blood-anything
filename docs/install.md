@@ -38,19 +38,21 @@ For a global npm installation on macOS or Linux, specify the absolute prefix of 
 blood-anything update --manager npm --prefix /absolute/npm/prefix
 ```
 
-The updater refuses indirect command links, development links and commands outside the selected prefix. It installs the newer stable release in a temporary prefix with lifecycle scripts disabled and runs `update --check --json` there. If the release lacks receipt confirmation or the check fails, the current installation stays in place. This includes the published 0.3.0 release, which predates `update`.
+The updater refuses unrecognized indirect command links, development links and commands outside the selected prefix. It installs the newer stable release in a temporary prefix with lifecycle scripts disabled and runs `update --check --json` there. If the release lacks receipt confirmation or the check fails, the current installation stays in place. This includes the published 0.3.0 release, which predates `update`.
 
 ### What happens after a restart
 
 A successful update is ready to use immediately. Its first result says `durability: "pending"`. The updater saves the receipt and a verified copy of the package under `~/.local/state/blood-anything/update/`, separately for each npm prefix. Allow space for one extra copy until confirmation. If the state directory is unavailable or unsafe, the result can include `automatic_recovery: "unavailable"`. Save the receipt and use manual verification in that case.
 
-After restarting, run any ordinary command from that prefix as the same user. For example, run `blood-anything --version`. No login service or scheduled task is installed.
+The updater puts a launcher outside the package in the same npm prefix. It lets the usual command recover even when the previous package has no startup check. You do not need to edit PATH. After restarting, run any ordinary command from that prefix as the same user. For example, run `blood-anything --version`. No login service or scheduled task is installed.
 
 - If the installed files match the saved receipt, the CLI confirms the update and removes the extra copy.
 - If the exact previous package has returned, the CLI restores the verified copy offline and runs your command with the restored version. It tries the repair at most once per boot. The restored package stays pending until another restart.
 - If the installation has changed independently, the CLI leaves it alone.
 
-Recovery is offline by default. A later `update --check --json` shows the receipt status and queries npm as usual. The `update` commands skip automatic repair so you can inspect the installation or update it explicitly.
+If the saved copy is missing, the default launcher can contact npm once per boot to recover the exact version. Pass `--offline-recovery` on the original update to keep startup offline. A later `update --check --json` shows the receipt status and queries npm as usual. The `update` commands skip automatic repair so you can inspect the installation or update it explicitly.
+
+While the launcher protects a pending update, `npm rebuild -g @vincentkoc/blood-anything` can report `EEXIST`. Automatic confirmation or cancellation restores the direct npm link. Avoid forcing a rebuild while recovery is pending.
 
 Before deliberately restoring the previous package, run `blood-anything update --cancel-recovery RECEIPT` with the pending receipt. This removes its recovery copy and keeps the installed version. Otherwise the next launch could mistake the rollback for a lost update.
 
@@ -60,9 +62,9 @@ For an independent offline check, save the original receipt separately before re
 blood-anything update --confirm RECEIPT --json
 ```
 
-### Recover when the previous command has no startup check
+### Survive a rollback of the entire npm prefix
 
-For updates that must survive a rollback of the npm volume, choose a private directory on a separate persistent volume. Start with an empty directory owned by your account. Use one directory per prefix. The following example assumes the volume is mounted at `/Volumes/Recovery`.
+If the entire prefix rolls back, the old command link can return with the old package. A command without a startup check then has no way to run the new launcher. For this case, choose a private directory on a separate persistent volume. Start with an empty directory owned by your account. Use one directory per prefix. The following example assumes the volume is mounted at `/Volumes/Recovery`.
 
 ```sh
 recovery=/Volumes/Recovery/blood-anything
@@ -81,7 +83,7 @@ Keep that PATH order after restart. The updater does not edit shell profiles. Th
 
 ### Recover when the saved package is missing
 
-Add `--allow-recovery-download` to an explicit npm upgrade to allow a network request on a later startup if the snapshot is missing. This also works with `--recovery-dir`. The updater requests the original version from npm with lifecycle scripts disabled. The resulting package tree must match the saved receipt before installation. If the registry is offline or the installed dependencies differ, the previous command remains available. A corrupt snapshot does not authorize a download.
+The default launcher tries the local copy first. An explicit `--recovery-dir` keeps its previous offline behavior unless you also pass `--allow-recovery-download` during the update. The updater requests the original version from npm with lifecycle scripts disabled. The resulting package tree must match the saved receipt before installation. If the registry is offline or the installed dependencies differ, the previous command remains available. A corrupt snapshot does not authorize a download.
 
 The launcher, its state and the previous command must still be available. Losing both the recovery record and the installation leaves no verified target. Use an independently saved receipt to check the result where possible and reinstall explicitly. A matching receipt verifies the package on a later boot. It cannot protect against future disk failures.
 

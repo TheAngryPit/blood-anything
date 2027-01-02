@@ -180,7 +180,7 @@ function writeState(lock, state) {
   syncPath(temp);
   durableRename(temp, join(lock, "owner.json"));
 }
-function replaceBin(bin, target, expected) {
+export function replaceBin(bin, target, expected) {
   const current = stat(bin);
   insist(
     current?.isSymbolicLink() && readlinkSync(bin) === expected,
@@ -261,9 +261,18 @@ export function armUpdate(lock, staged) {
   writeState(lock, state);
   replaceBin(p.bin, join(lock, "recovery.mjs"), state.link);
 }
-export function restoreBin(lock) {
+export function restoreBin(lock, direct = false) {
   const state = readState(lock);
   const p = paths(state.prefix);
+  if (
+    direct &&
+    state.link ===
+      join(p.modules, ".blood-anything-launcher/bin/blood-anything")
+  ) {
+    state.link =
+      "../lib/node_modules/@vincentkoc/blood-anything/bin/blood-anything.mjs";
+    writeState(lock, state);
+  }
   replaceBin(p.bin, state.link, join(lock, "recovery.mjs"));
 }
 function claimLock(lock, mode) {
@@ -342,6 +351,18 @@ export function recoverUpdate(lock, own = false) {
   insist(bin?.isSymbolicLink(), "command link changed during recovery");
   const link = readlinkSync(p.bin),
     recovery = join(lock, "recovery.mjs");
+  if (
+    !state.staged &&
+    state.link ===
+      join(p.modules, ".blood-anything-launcher/bin/blood-anything") &&
+    link ===
+      "../lib/node_modules/@vincentkoc/blood-anything/bin/blood-anything.mjs" &&
+    same(stat(p.packageDir), state.original) &&
+    !stat(backup)
+  ) {
+    retire(lock, p.modules);
+    return;
+  }
   insist(
     link === state.link || link === recovery,
     "command link changed during recovery",

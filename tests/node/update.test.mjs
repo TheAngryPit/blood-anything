@@ -276,13 +276,36 @@ test("cancelling the pending receipt keeps a deliberate rollback", (t) => {
   assert.equal(JSON.parse(call("--version").stdout).version, "0.2.0");
 });
 
-for (const layout of ["missing", "group-writable"]) {
+for (const layout of [
+  "missing",
+  "group-writable",
+  "read-only",
+  "snapshot denied",
+]) {
   test(
     layout + " state directory leaves explicit receipt verification usable",
     (t) => {
       const { prefix, base, call, env } = installation(t);
       if (layout === "missing") env.HOME = join(base, "missing");
-      else {
+      else if (layout === "read-only" || layout === "snapshot denied") {
+        const hook = join(base, "denied.mjs");
+        writeFileSync(
+          hook,
+          `
+import fs from "node:fs";
+import {syncBuiltinESMExports} from "node:module";
+const operation = "${layout === "read-only" ? "mkdirSync" : "cpSync"}";
+const original = fs[operation];
+fs[operation] = (...args) => {
+  if (String(args[operation === "mkdirSync" ? 0 : 1]).startsWith(fs.realpathSync(process.env.HOME) + "/.local/"))
+    throw Object.assign(new Error("state unavailable"), {code:"EROFS"});
+  return original(...args);
+};
+syncBuiltinESMExports();
+`,
+        );
+        env.NODE_OPTIONS = '--import="' + hook + '"';
+      } else {
         mkdirSync(join(base, ".local"));
         chmodSync(join(base, ".local"), 0o770);
       }
@@ -290,6 +313,13 @@ for (const layout of ["missing", "group-writable"]) {
       assert.equal(result.status, 0, result.stdout);
       const report = JSON.parse(result.stdout);
       assert.equal(report.automatic_recovery, "unavailable");
+      assert.equal(
+        realpathSync(join(prefix, "bin/blood-anything")),
+        join(
+          realpathSync(prefix),
+          "lib/node_modules/@vincentkoc/blood-anything/bin/blood-anything.mjs",
+        ),
+      );
       nextBoot(base, env);
       assert.equal(call("update", "--confirm", report.receipt).status, 0);
     },
@@ -578,6 +608,7 @@ test("refuses an update while another update or recovery holds the lock", (t) =>
 for (const phase of [
   "staging",
   "backup",
+  "launcher rollback",
   "promotion",
   "rollback",
   "commit",
@@ -603,11 +634,12 @@ child.spawnSync = (command, args, options) => {
 };
 const rename = fs.renameSync;
 fs.renameSync = (from, to) => {
+  const committing = phase === "commit" && to === process.env.TEST_BIN &&
+    fs.readlinkSync(to).endsWith("/.blood-anything-update.lock/recovery.mjs");
   rename(from, to);
   if (phase === "backup" && from === process.env.TEST_PACKAGE) interrupt();
   if (phase === "promotion" && to === process.env.TEST_PACKAGE) interrupt();
-  if (phase === "commit" && to === process.env.TEST_BIN &&
-      fs.realpathSync(to) === process.env.TEST_PACKAGE + "/bin/blood-anything.mjs") interrupt();
+  if (committing) interrupt();
 };
 syncBuiltinESMExports();
 `,
@@ -628,11 +660,26 @@ syncBuiltinESMExports();
     const killed = interrupt(
       phase === "rollback"
         ? "promotion"
-        : phase.endsWith("reboot")
+        : phase.endsWith("reboot") || phase === "launcher rollback"
           ? "backup"
           : phase,
     );
     assert.equal(killed.signal, "SIGKILL", killed.stdout + killed.stderr);
+    if (phase === "launcher rollback") {
+      assert.equal(existsSync(dir), false);
+      const owner = JSON.parse(
+        readFileSync(
+          join(
+            prefix,
+            "lib/node_modules/.blood-anything-update.lock/owner.json",
+          ),
+          "utf8",
+        ),
+      );
+      unlinkSync(bin);
+      symlinkSync(owner.link, bin);
+      nextBoot(base, env);
+    }
     if (phase.endsWith("reboot")) {
       const lock = join(prefix, "lib/node_modules/.blood-anything-update.lock");
       const file = join(lock, "owner.json");
@@ -697,7 +744,10 @@ syncBuiltinESMExports();
     assert.equal(invoke("--version"), phase === "commit" ? "0.3.0" : "0.2.0");
     assert.equal(
       realpathSync(bin),
-      realpathSync(join(dir, "bin/blood-anything.mjs")),
+      join(
+        realpathSync(prefix),
+        "lib/node_modules/.blood-anything-launcher/bin/blood-anything",
+      ),
     );
     assert.equal(JSON.parse(invoke(...args)).installed, "0.3.0");
     assert.equal(
@@ -807,7 +857,10 @@ syncBuiltinESMExports();
     0,
   );
 });
-function independentInstallation(t, { download = false } = {}) {
+function independentInstallation(
+  t,
+  { download = false, managed = false, offline = false } = {},
+) {
   const item = installation(t);
   const { base, prefix, dir, env, call } = item;
   const recovery = join(base, "recovery volume");
@@ -832,33 +885,40 @@ process.exitCode = await main(process.argv.slice(2));
     "npm",
     "--prefix",
     prefix,
-    "--recovery-dir",
-    recovery,
+    ...(managed ? [] : ["--recovery-dir", recovery]),
+    ...(offline ? ["--offline-recovery"] : []),
     ...(download ? ["--allow-recovery-download"] : []),
   );
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const { receipt } = JSON.parse(result.stdout);
   const launch = (...args) =>
-    spawnSync(join(recovery, "bin/blood-anything"), [...args, "--json"], {
-      cwd: base,
-      env,
-      encoding: "utf8",
-      timeout: 20000,
-    });
+    spawnSync(
+      join(managed ? prefix : recovery, "bin/blood-anything"),
+      [...args, "--json"],
+      {
+        cwd: base,
+        env,
+        encoding: "utf8",
+        timeout: 20000,
+      },
+    );
   function rollback() {
     renameSync(dir, join(base, "lost"));
     renameSync(legacy, dir);
-    env.HOME = join(base, "empty-home");
-    mkdirSync(env.HOME);
+    if (!managed) {
+      env.HOME = join(base, "empty-home");
+      mkdirSync(env.HOME);
+    }
     nextBoot(base, env);
     assert.equal(JSON.parse(call("--version").stdout).version, "0.2.0");
   }
   function loseCopy() {
-    const copies = readdirSync(recovery, { recursive: true }).filter((p) =>
+    const saved = managed ? join(base, ".local") : recovery;
+    const copies = readdirSync(saved, { recursive: true }).filter((p) =>
       p.endsWith("/snapshot"),
     );
     assert.equal(copies.length, 1);
-    renameSync(join(recovery, copies[0]), join(base, "lost-copy"));
+    renameSync(join(saved, copies[0]), join(base, "lost-copy"));
   }
   return { ...item, launch, receipt, rollback, loseCopy, recovery };
 }
@@ -900,7 +960,7 @@ for (const download of [false, true]) {
   );
 }
 
-test("missing recovery bytes never authorize a download by default", (t) => {
+test("an explicit recovery directory stays offline without permission", (t) => {
   const { rollback, loseCopy, launch, calls } = independentInstallation(t);
   const before = calls();
   rollback();
@@ -961,4 +1021,235 @@ test("an independent launcher never replaces an existing unrelated command", (t)
   );
   assert.equal(readFileSync(existing, "utf8"), "keep");
   assert.equal(JSON.parse(call("--version").stdout).version, "0.2.0");
+});
+
+for (const mode of ["saved", "missing", "offline"]) {
+  test(
+    "normal npm command after hookless rollback with " + mode + " recovery",
+    (t) => {
+      const {
+        launch,
+        receipt,
+        rollback,
+        loseCopy,
+        calls,
+        base,
+        env,
+        prefix,
+        dir,
+      } = independentInstallation(t, {
+        managed: true,
+        offline: mode === "offline",
+      });
+      const before = calls().length;
+      rollback();
+      if (mode !== "saved") loseCopy();
+      for (let i = 0; i < 2; i++) {
+        const result = launch("--version");
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(
+          JSON.parse(result.stdout).version,
+          mode === "offline" ? "0.2.0" : "0.3.0",
+          result.stderr,
+        );
+      }
+      const requests = calls().slice(before);
+      assert.deepEqual(
+        requests.map(([op]) => op),
+        mode === "missing" ? ["install"] : [],
+      );
+      if (mode === "missing") {
+        assert.ok(requests[0].includes("@vincentkoc/blood-anything@0.3.0"));
+        assert.ok(requests[0].includes("--ignore-scripts"));
+      }
+      if (mode === "offline") return;
+      nextBoot(base, env, 3);
+      assert.equal(JSON.parse(launch("--version").stdout).version, "0.3.0");
+      const check = JSON.parse(launch("update", "--check").stdout);
+      assert.equal(check.receipt, receipt);
+      assert.equal(check.durability, "confirmed");
+      assert.equal(
+        realpathSync(join(prefix, "bin/blood-anything")),
+        realpathSync(join(dir, "bin/blood-anything.mjs")),
+      );
+    },
+  );
+}
+
+test("the normal npm command stays usable if private state disappears", (t) => {
+  const { base, env, launch, calls } = independentInstallation(t, {
+    managed: true,
+  });
+  const before = calls();
+  renameSync(join(base, ".local"), join(base, "removed-state"));
+  nextBoot(base, env);
+  const run = launch("--version");
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(JSON.parse(run.stdout).version, "0.3.0");
+  assert.deepEqual(calls(), before);
+});
+
+test("the normal command can update again and cancel the new receipt", (t) => {
+  const { env, prefix, receipt, launch, base, calls } = independentInstallation(
+    t,
+    { managed: true },
+  );
+  env.TEST_LATEST = "0.4.0";
+  const update = launch("update", "--manager", "npm", "--prefix", prefix);
+  assert.equal(update.status, 0, update.stdout + update.stderr);
+  const next = JSON.parse(update.stdout);
+  assert.equal(next.installed, "0.4.0");
+  assert.notEqual(next.receipt, receipt);
+  const stale = launch("update", "--cancel-recovery", receipt);
+  assert.equal(stale.status, 2, stale.stderr);
+  assert.equal(JSON.parse(stale.stdout).status, "ERROR");
+  const cancel = launch("update", "--cancel-recovery", next.receipt);
+  assert.equal(cancel.status, 0, cancel.stdout + cancel.stderr);
+  const before = calls();
+  nextBoot(base, env);
+  assert.equal(JSON.parse(launch("--version").stdout).version, "0.4.0");
+  assert.deepEqual(calls(), before);
+});
+
+test("an older updater without managed link support leaves the original command intact", (t) => {
+  const { dir, base, env, prefix, call } = installation(t);
+  const candidate = join(base, "older");
+  cpSync(dir, candidate, { recursive: true });
+  env.TEST_PACKAGE = candidate;
+  const file = join(candidate, "cli/update.mjs");
+  writeFileSync(
+    file,
+    readFileSync(file, "utf8").replaceAll(
+      '"offline-recovery"',
+      '"older-option"',
+    ),
+  );
+  const bin = join(prefix, "bin/blood-anything");
+  const before = realpathSync(bin);
+  const run = call("update", "--manager", "npm", "--prefix", prefix);
+  assert.equal(run.status, 2, run.stdout);
+  assert.match(JSON.parse(run.stdout).error, /failed staged verification/);
+  assert.equal(realpathSync(bin), before);
+  assert.equal(JSON.parse(call("--version").stdout).version, "0.2.0");
+});
+
+test("switching to external recovery still requires support for the active launcher", (t) => {
+  const { launch, env, prefix, recovery } = independentInstallation(t, {
+    managed: true,
+  });
+  const source = join(env.TEST_PACKAGE, "cli/update.mjs");
+  writeFileSync(
+    source,
+    readFileSync(source, "utf8").replaceAll(
+      '"offline-recovery"',
+      '"older-option"',
+    ),
+  );
+  env.TEST_LATEST = "0.4.0";
+  const result = launch(
+    "update",
+    "--manager",
+    "npm",
+    "--prefix",
+    prefix,
+    "--recovery-dir",
+    recovery,
+  );
+  assert.equal(result.status, 2, result.stdout);
+  assert.match(JSON.parse(result.stdout).error, /failed staged verification/);
+  assert.equal(JSON.parse(launch("--version").stdout).version, "0.3.0");
+});
+
+for (const lost of [false, true]) {
+  test(
+    "another update after HOME moves with " +
+      (lost ? "missing" : "available") +
+      " original state",
+    (t) => {
+      const { launch, env, prefix, base } = independentInstallation(t, {
+        managed: true,
+      });
+      env.HOME = join(base, "moved");
+      mkdirSync(env.HOME);
+      if (lost) renameSync(join(base, ".local"), join(base, "removed"));
+      env.TEST_LATEST = "0.4.0";
+      const result = launch("update", "--manager", "npm", "--prefix", prefix);
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      const report = JSON.parse(result.stdout);
+      assert.equal(report.installed, "0.4.0");
+      assert.equal(report.automatic_recovery, undefined);
+      nextBoot(base, env);
+      assert.equal(JSON.parse(launch("--version").stdout).version, "0.4.0");
+      assert.equal(launch("update", "--confirm", report.receipt).status, 0);
+    },
+  );
+}
+
+test("a damaged recovery pointer does not block the public command or manual confirmation", (t) => {
+  const { launch, base, env, receipt, calls, prefix } = independentInstallation(
+    t,
+    {
+      managed: true,
+    },
+  );
+  const state = join(base, ".local");
+  const pointers = readdirSync(state, { recursive: true }).filter((p) =>
+    p.endsWith("/independent-state/state.json"),
+  );
+  assert.equal(pointers.length, 1);
+  writeFileSync(join(state, pointers[0]), "{");
+  nextBoot(base, env);
+  const before = calls();
+  const result = launch("--version");
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).version, "0.3.0");
+  assert.equal(launch("update", "--confirm", receipt).status, 0);
+  assert.deepEqual(calls(), before);
+  env.TEST_LATEST = "0.4.0";
+  const update = launch("update", "--manager", "npm", "--prefix", prefix);
+  assert.equal(update.status, 0, update.stdout + update.stderr);
+  assert.equal(JSON.parse(update.stdout).installed, "0.4.0");
+});
+
+test("switching to external recovery retires the previous managed receipt", (t) => {
+  const { launch, env, prefix, recovery, receipt, base } =
+    independentInstallation(t, { managed: true });
+  env.TEST_LATEST = "0.4.0";
+  const result = launch(
+    "update",
+    "--manager",
+    "npm",
+    "--prefix",
+    prefix,
+    "--recovery-dir",
+    recovery,
+  );
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const next = JSON.parse(result.stdout);
+  assert.equal(launch("update", "--cancel-recovery", receipt).status, 2);
+  const cancel = spawnSync(
+    next.recovery_command,
+    ["update", "--cancel-recovery", next.receipt, "--json"],
+    { cwd: base, env, encoding: "utf8" },
+  );
+  assert.equal(cancel.status, 0, cancel.stdout + cancel.stderr);
+  assert.equal(JSON.parse(cancel.stdout).cancelled, next.receipt);
+});
+
+test("manual confirmation does not need a trusted snapshot folder", (t) => {
+  const { launch, base, env, receipt, calls } = independentInstallation(t, {
+    managed: true,
+  });
+  const state = join(base, ".local");
+  const dirs = readdirSync(state, { recursive: true }).filter((p) =>
+    p.endsWith("/independent-state"),
+  );
+  assert.equal(dirs.length, 1);
+  chmodSync(join(state, dirs[0]), 0o755);
+  nextBoot(base, env);
+  const before = calls();
+  const result = launch("update", "--confirm", receipt);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(JSON.parse(result.stdout).receipt, receipt);
+  assert.deepEqual(calls(), before);
 });
