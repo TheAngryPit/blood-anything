@@ -17,7 +17,14 @@ import { root } from "../../cli/system.mjs";
 
 function installation(
   t,
-  { linked = false, current = "0.2.0", latest = "0.3.0", tamper = false } = {},
+  {
+    linked = false,
+    current = "0.2.0",
+    latest = "0.3.0",
+    tamper = false,
+    missingUpdate = false,
+    failAfterPromotion = false,
+  } = {},
 ) {
   const { base } = project(t);
   const prefix = join(base, "prefix"),
@@ -47,7 +54,47 @@ function installation(
   );
   writeFileSync(
     join(fake, "npm"),
-    `#!${process.execPath}\nconst fs=require('fs');const a=process.argv.slice(2);fs.appendFileSync(process.env.TEST_NPM_LOG,JSON.stringify(a)+'\\n');if(a[0]==='root')console.log(process.env.TEST_MODULES);else if(a[0]==='view')console.log(JSON.stringify(process.env.TEST_LATEST));else if(a[0]==='install'){let p=process.env.TEST_PACKAGE+'/package.json';let data=JSON.parse(fs.readFileSync(p));data.version=process.env.TEST_LATEST;fs.writeFileSync(p,JSON.stringify(data));if(process.env.TEST_TAMPER==='1'){let b=process.env.TEST_PREFIX+'/bin/blood-anything';fs.unlinkSync(b);fs.symlinkSync(p,b)}}else process.exit(1);\n`,
+    `#!${process.execPath}
+const fs = require('fs');
+const path = require('path');
+const args = process.argv.slice(2);
+fs.appendFileSync(process.env.TEST_NPM_LOG, JSON.stringify(args) + '\\n');
+if (args[0] === 'root') {
+  console.log(process.env.TEST_MODULES);
+} else if (args[0] === 'view') {
+  console.log(JSON.stringify(process.env.TEST_LATEST));
+} else if (args[0] === 'install') {
+  const prefix = args[args.indexOf('--prefix') + 1];
+  const dest = prefix + '/lib/node_modules/@vincentkoc/blood-anything';
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  if (prefix !== fs.realpathSync(process.env.TEST_PREFIX)) {
+    fs.cpSync(process.env.TEST_PACKAGE, dest, { recursive: true, dereference: false });
+  }
+  const pkg = dest + '/package.json';
+  const data = JSON.parse(fs.readFileSync(pkg));
+  data.version = process.env.TEST_LATEST;
+  fs.writeFileSync(pkg, JSON.stringify(data));
+  if (process.env.TEST_FAIL_AFTER_PROMOTION === '1' || process.env.TEST_MISSING_UPDATE === '1') {
+    const lines = [
+      '#!' + process.execPath,
+      "import { realpathSync } from 'node:fs';",
+      "import { fileURLToPath } from 'node:url';",
+      "const location = realpathSync(fileURLToPath(new URL('../', import.meta.url)));",
+      "if (process.argv.includes('--version')) console.log(process.env.TEST_LATEST);",
+      "else if (process.env.TEST_MISSING_UPDATE === '1' || location === realpathSync(process.env.TEST_PACKAGE)) { console.log(JSON.stringify({error:'post-promotion failure'})); process.exitCode = 2; }",
+      "else console.log(JSON.stringify({status:'OK', installed:process.env.TEST_LATEST}));"
+    ];
+    fs.writeFileSync(dest + '/bin/blood-anything.mjs', lines.join('\\n') + '\\n', { mode: 0o755 });
+  }
+  if (process.env.TEST_TAMPER === '1') {
+    const bin = process.env.TEST_PREFIX + '/bin/blood-anything';
+    fs.unlinkSync(bin);
+    fs.symlinkSync(pkg, bin);
+  }
+} else {
+  process.exit(1);
+}
+`,
     { mode: 0o755 },
   );
   const env = {
@@ -59,6 +106,8 @@ function installation(
     TEST_PACKAGE: contents,
     TEST_PREFIX: prefix,
     TEST_TAMPER: tamper ? "1" : "0",
+    TEST_MISSING_UPDATE: missingUpdate ? "1" : "0",
+    TEST_FAIL_AFTER_PROMOTION: failAfterPromotion ? "1" : "0",
   };
   const call = (...args) =>
     spawnSync(
@@ -97,6 +146,9 @@ test("explicit npm update is limited to the running installation and verifies th
     previous: "0.2.0",
     changed: true,
   });
+  const after = call("update", "--check");
+  assert.equal(after.status, 0, after.stdout + after.stderr);
+  assert.equal(JSON.parse(after.stdout).installed, "0.3.0");
   const install = calls().find((args) => args[0] === "install");
   for (const arg of [
     "--global",
@@ -106,9 +158,12 @@ test("explicit npm update is limited to the running installation and verifies th
     "--registry=https://registry.npmjs.org/",
     "--@vincentkoc:registry=https://registry.npmjs.org/",
     "@vincentkoc/blood-anything@0.3.0",
-    realpathSync(prefix),
   ])
     assert.ok(install.includes(arg));
+  assert.notEqual(
+    install[install.indexOf("--prefix") + 1],
+    realpathSync(prefix),
+  );
   assert.equal(readFileSync(join(base, "sentinel"), "utf8"), "unchanged");
 });
 
@@ -193,5 +248,62 @@ test("refuses success if the command target changes during installation", (t) =>
   assert.match(
     JSON.parse(result.stdout).error,
     /updated command does not point/,
+  );
+});
+
+test("rejects a target without update before replacing the running installation", (t) => {
+  const item = installation(t, { missingUpdate: true });
+  const result = item.call(
+    "update",
+    "--manager",
+    "npm",
+    "--prefix",
+    item.prefix,
+  );
+  assert.equal(result.status, 2);
+  assert.match(
+    JSON.parse(result.stdout).error,
+    /target 0.3.0 failed staged verification; current installation unchanged/,
+  );
+  const check = item.call("update", "--check");
+  assert.equal(check.status, 0, check.stdout + check.stderr);
+  assert.equal(JSON.parse(check.stdout).installed, "0.2.0");
+});
+
+test("restores the original installation when post-promotion verification fails", (t) => {
+  const item = installation(t, { failAfterPromotion: true });
+  const result = item.call(
+    "update",
+    "--manager",
+    "npm",
+    "--prefix",
+    item.prefix,
+  );
+  assert.equal(result.status, 2);
+  assert.match(JSON.parse(result.stdout).error, /post-promotion failure/);
+  const check = item.call("update", "--check");
+  assert.equal(check.status, 0, check.stdout + check.stderr);
+  assert.equal(JSON.parse(check.stdout).installed, "0.2.0");
+});
+
+test("refuses an update while another update or recovery holds the lock", (t) => {
+  const item = installation(t);
+  mkdirSync(join(item.prefix, "lib/node_modules/.blood-anything-update.lock"));
+  const result = item.call(
+    "update",
+    "--manager",
+    "npm",
+    "--prefix",
+    item.prefix,
+  );
+  assert.equal(result.status, 2);
+  assert.match(JSON.parse(result.stdout).error, /another update or recovery/);
+  assert.equal(
+    item.calls().some((args) => args[0] === "install"),
+    false,
+  );
+  assert.equal(
+    JSON.parse(item.call("update", "--check").stdout).installed,
+    "0.2.0",
   );
 });
