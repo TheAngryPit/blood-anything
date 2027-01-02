@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   readFileSync,
   renameSync,
@@ -10,7 +11,9 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
 import { join } from "node:path";
 import { project } from "./fixture.mjs";
 import { root } from "../../cli/system.mjs";
@@ -65,6 +68,16 @@ if (args[0] === 'root') {
   console.log(JSON.stringify(process.env.TEST_LATEST));
 } else if (args[0] === 'install') {
   const prefix = args[args.indexOf('--prefix') + 1];
+  if (process.env.TEST_PAUSE) {
+    const marker = process.env.TEST_PAUSE;
+    fs.writeFileSync(marker, prefix);
+    const deadline = Date.now() + 15000;
+    while (!fs.existsSync(marker + '.resume')) {
+      if (Date.now() > deadline) process.exit(19);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+    fs.writeFileSync(marker + '.done', String(fs.existsSync(prefix)));
+  }
   const dest = prefix + '/lib/node_modules/@vincentkoc/blood-anything';
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   if (prefix !== fs.realpathSync(process.env.TEST_PREFIX)) {
@@ -122,7 +135,7 @@ if (args[0] === 'root') {
       return [];
     }
   };
-  return { prefix, dir, base, call, calls };
+  return { prefix, dir, base, env, call, calls };
 }
 
 test("explicit npm update is limited to the running installation and verifies the result", (t) => {
@@ -305,5 +318,127 @@ test("refuses an update while another update or recovery holds the lock", (t) =>
   assert.equal(
     JSON.parse(item.call("update", "--check").stdout).installed,
     "0.2.0",
+  );
+});
+
+for (const phase of ["staging", "backup", "promotion", "rollback", "commit"]) {
+  test(`recovers through the public command after SIGKILL during ${phase}`, (t) => {
+    const { prefix, base, env, dir } = installation(t);
+    const bin = join(prefix, "bin/blood-anything");
+    const hook = join(base, "interrupt.mjs");
+    writeFileSync(
+      hook,
+      `
+import fs from "node:fs";
+import child from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
+const phase = process.env.KILL_PHASE;
+const interrupt = () => process.kill(process.pid, "SIGKILL");
+const spawn = child.spawnSync;
+child.spawnSync = (command, args, options) => {
+  if (phase === "staging" && args.includes("install")) interrupt();
+  return spawn(command, args, options);
+};
+const rename = fs.renameSync;
+fs.renameSync = (from, to) => {
+  rename(from, to);
+  if (phase === "backup" && from === process.env.TEST_PACKAGE) interrupt();
+  if (phase === "promotion" && to === process.env.TEST_PACKAGE) interrupt();
+  if (phase === "commit" && to === process.env.TEST_BIN &&
+      fs.realpathSync(to) === process.env.TEST_PACKAGE + "/bin/blood-anything.mjs") interrupt();
+};
+syncBuiltinESMExports();
+`,
+    );
+    const args = ["update", "--manager", "npm", "--prefix", prefix, "--json"];
+    const dirPath = realpathSync(dir);
+    const interrupt = (point) =>
+      spawnSync(process.execPath, ["--import", hook, bin, ...args], {
+        env: {
+          ...env,
+          KILL_PHASE: point,
+          TEST_PACKAGE: dirPath,
+          TEST_BIN: realpathSync(prefix) + "/bin/blood-anything",
+        },
+        cwd: base,
+        encoding: "utf8",
+      });
+    const killed = interrupt(phase === "rollback" ? "promotion" : phase);
+    assert.equal(killed.signal, "SIGKILL", killed.stdout + killed.stderr);
+    if (phase === "rollback") {
+      const again = interrupt("backup");
+      assert.equal(again.signal, "SIGKILL", again.stdout + again.stderr);
+    }
+    const invoke = (...argv) => {
+      const result = spawnSync(bin, argv, { cwd: base, env, encoding: "utf8" });
+      assert.equal(
+        result.status,
+        0,
+        String(result.error ?? result.stderr) + result.stdout,
+      );
+      return result.stdout.trim();
+    };
+    assert.equal(invoke("--version"), phase === "commit" ? "0.3.0" : "0.2.0");
+    assert.equal(
+      realpathSync(bin),
+      realpathSync(join(dir, "bin/blood-anything.mjs")),
+    );
+    assert.equal(JSON.parse(invoke(...args)).installed, "0.3.0");
+    assert.equal(
+      JSON.parse(invoke("update", "--check", "--json")).installed,
+      "0.3.0",
+    );
+  });
+}
+
+test("leaves a surviving npm install alone after SIGKILL and recovers when it exits", async (t) => {
+  const { base, prefix, env, call } = installation(t);
+  const marker = join(base, "writing");
+  const args = ["update", "--manager", "npm", "--prefix", prefix];
+  const child = spawn(join(prefix, "bin/blood-anything"), args, {
+    cwd: base,
+    env: { ...env, TEST_PAUSE: marker },
+    stdio: "ignore",
+  });
+  const exit = once(child, "exit");
+  const waitFor = async (path) => {
+    for (let i = 0; i < 400 && !existsSync(path); i++) await delay(25);
+    assert.ok(existsSync(path), path);
+  };
+  let busy;
+  try {
+    await waitFor(marker);
+    child.kill("SIGKILL");
+    assert.equal((await exit)[1], "SIGKILL");
+    busy = call(...args);
+  } finally {
+    writeFileSync(marker + ".resume", "");
+  }
+  await waitFor(marker + ".done");
+  assert.equal(readFileSync(marker + ".done", "utf8"), "true");
+  assert.equal(busy.status, 2);
+  assert.match(JSON.parse(busy.stdout).error, /npm|pending/);
+  let retry;
+  for (let i = 0; i < 20; i++) {
+    retry = call(...args);
+    if (retry.status === 0) break;
+    await delay(50);
+  }
+  assert.equal(retry.status, 0, retry.stdout);
+  assert.equal(JSON.parse(retry.stdout).installed, "0.3.0");
+});
+
+test("refuses a command that depends on a package alias before switching", (t) => {
+  const { prefix, dir, call, calls } = installation(t);
+  const bin = join(prefix, "bin/blood-anything");
+  symlinkSync("bin/blood-anything.mjs", join(dir, "alias"));
+  unlinkSync(bin);
+  symlinkSync(join(dir, "alias"), bin);
+  const result = call("update", "--manager", "npm", "--prefix", prefix);
+  assert.equal(result.status, 2);
+  assert.match(JSON.parse(result.stdout).error, /direct link/);
+  assert.equal(
+    calls().some(([op]) => op === "install"),
+    false,
   );
 });
